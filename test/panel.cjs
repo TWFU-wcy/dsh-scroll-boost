@@ -182,10 +182,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     "the client export must declare 'slots' in inject, or ctx.slots is undefined"
   )
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  const manifestInject = manifest.dsh && manifest.dsh.client && manifest.dsh.client.inject
   assert.ok(
-    Array.isArray(manifest.dsh && manifest.dsh.client && manifest.dsh.client.inject) &&
-    manifest.dsh.client.inject.includes('slots'),
-    "package.json dsh.client.inject must match exports.inject and include 'slots'"
+    Array.isArray(manifestInject) &&
+    !manifestInject.includes('slots') &&
+    manifestInject.every((entry) => typeof entry === 'string' && entry.startsWith('@deepseek-ai/')),
+    "package.json dsh.client.inject lists client package names (or []), never Cordis service names like 'slots'"
   )
 
   // 1 + 2: the registration is the shape settings.section declares.

@@ -46,7 +46,7 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "inject": ["slots"],
+      "inject": [],
       "immediately": true,
       "platform": "web"
     },
@@ -67,6 +67,5 @@
   "bugs": {
     "url": "https://github.com/TWFU-wcy/dsh-scroll-boost/issues"
   },
-  "homepage": "https://github.com/TWFU-wcy/dsh-scroll-boost#readme",
-  "gitHead": "fa5011e09d603c5cf47856736d69d0f63b28b22b"
+  "homepage": "https://github.com/TWFU-wcy/dsh-scroll-boost#readme"
 }
