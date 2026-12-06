@@ -72,6 +72,7 @@ function makeReact() {
     useMemo(fn) { return fn() },
     useCallback(fn) { return fn },
     __reset() { cursor = 0; states.length = 0; states.__dirty = false; states.__effects = [] },
+    __rerender() { cursor = 0; states.__dirty = false },
     __state: states
   }
 }
@@ -190,14 +191,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     "package.json dsh.client.inject lists client package names (or []), never Cordis service names like 'slots'"
   )
 
-  // 1 + 2: the registration is the shape settings.section declares.
-  assert.equal(registrations.length, 1, 'the plugin must register exactly one settings section')
-  const reg = registrations[0]
+  // 1 + 2: the registration is the shape settings.section declares, plus
+  //        the optional 0.2.2+ settings.section.icon sidebar icon.
+  const sectionRegs = registrations.filter((r) => r.options.name === 'settings.section')
+  const iconRegs = registrations.filter((r) => r.options.name === 'settings.section.icon')
+  assert.equal(sectionRegs.length, 1, 'the plugin must register exactly one settings section')
+  assert.equal(iconRegs.length, 1, 'the plugin must register its settings.section.icon')
+  assert.equal(iconRegs[0].options.id, 'dsh-scroll-boost')
+  const iconNode = iconRegs[0].component({ size: 16 })
+  assert.equal(iconNode.type, 'svg', 'section icon must render an svg')
+
+  const reg = sectionRegs[0]
   assert.equal(reg.options.name, 'settings.section')
-  // The id stays the package name (the slot system keys on it), but the visible
-  // label must not carry the "dsh-" prefix: it is a product name, not a package
-  // specifier. It is fixed English so the entry is findable whichever language
-  // the panel itself is set to.
   assert.equal(reg.options.id, 'dsh-scroll-boost', 'the slot id must stay stable')
   assert.equal(typeof reg.component, 'function')
   const labelValue = typeof reg.options.label === 'function' ? reg.options.label() : reg.options.label
@@ -205,6 +210,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   assert.equal(/^dsh-/.test(labelValue), false, 'the settings label must not start with "dsh-"')
 
   const Panel = reg.component
+
+  // 2b: panel stylesheet includes focus-visible ring, reduced-motion, and 760px max-width.
+  const panelCss = (document.getElementById('dsh-scroll-boost-panel-style') || {}).textContent || ''
+  assert.ok(panelCss.includes(':focus-visible'), 'panel CSS must define focus-visible indicators')
+  assert.ok(panelCss.includes('prefers-reduced-motion'), 'panel CSS must respect prefers-reduced-motion')
+  assert.ok(panelCss.includes('max-width:760px'), 'panel CSS must align with DSH 760px width')
 
   // 3: no engine -> no throw, and an explanatory line instead.
   const savedApi = window.__scrollBoost
@@ -215,16 +226,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   assert.ok(textOf(noEngine).length > 0, 'it must still explain itself')
   window.__scrollBoost = savedApi
 
-  // 4: with the engine, the page renders the catalogue and the live list.
+  // 4: default view renders global switches, 3 native tabs, and current-page scopes.
   React.__reset()
   const tree = Panel({})
   const treeText = textOf(tree)
 
-  // 4a-pre: the catalogue is the point of the page. It must name the surfaces
-  //   the plugin helps with *without* that surface being mounted here - the
-  //   trajectory panel is the canonical example, and the fixture has none.
   const cat = window.__scrollBoost.catalog()
-  assert.ok(cat.length >= 6, `the catalogue must list every known surface (got ${cat.length})`)
+  assert.ok(cat.length >= 13, `the catalogue must list DSH + adapted plugin surfaces (got ${cat.length})`)
   const traj = cat.find((c) => c.id === 'trajectory')
   assert.ok(traj, 'the trajectory surface must be catalogued')
   assert.equal(traj.present, false, 'the fixture has no trajectory panel, so it is not present')
@@ -233,26 +241,65 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const chatCat = cat.find((c) => c.id === 'chat-flow')
   assert.ok(chatCat && chatCat.present === true, 'the chat surface is on this page')
   assert.equal(cat[0].present, true, 'surfaces present here must sort first')
-  assert.ok(/轨迹面板/.test(treeText), 'the trajectory panel must be named on the page even though it is not open')
-  assert.ok(/不在此页/.test(treeText), 'a surface that is not here must say so')
 
-  // The default view must be readable: a human name, a count, and a state -
-  // never a CSS selector or a raw identifier.
-  assert.ok(/聊天记录/.test(treeText), `the scope must be named in plain words (got "${treeText.slice(0, 160)}")`)
-  assert.ok(/已折叠 12 条内容/.test(treeText), 'the row must say how much work it is doing')
-  assert.ok(/加速中/.test(treeText), 'the row must show its state')
-  assert.ok(/语言/.test(treeText) && /中文/.test(treeText) && /English/.test(treeText),
+  // Tabs exist: page (active by default), dsh, plugins.
+  const tabBtns = findAll(tree, (n) => n.type === 'button' && n.props.role === 'tab')
+  assert.equal(tabBtns.length, 3, 'panel must render 3 tabs (page, DSH, plugins)')
+  assert.equal(tabBtns[0].props['aria-selected'], 'true')
+
+  // Switch to DSH tab and verify unmounted surfaces (e.g. trajectory) are shown.
+  tabBtns[1].props.onClick()
+  React.__rerender()
+  const dshTree = Panel({})
+  const dshText = textOf(dshTree)
+  assert.ok(/轨迹面板/.test(dshText), 'the trajectory panel must be named in DSH tab even when not open')
+  assert.ok(/不在此页/.test(dshText), 'a surface that is not here must say so')
+
+  // Switch to Community plugins tab and verify adapted plugins are shown.
+  const dshTabBtns = findAll(dshTree, (n) => n.type === 'button' && n.props.role === 'tab')
+  dshTabBtns[2].props.onClick()
+  React.__rerender()
+  const pluginTree = Panel({})
+  const pluginText = textOf(pluginTree)
+  assert.ok(/dshmarket/.test(pluginText) && /dsh-context/.test(pluginText), 'community plugins tab must list adapted plugins')
+
+  // Back to default page tab.
+  React.__reset()
+  const pageTree = Panel({})
+  const pageText = textOf(pageTree)
+  assert.ok(/聊天记录/.test(pageText), `the scope must be named in plain words (got "${pageText.slice(0, 160)}")`)
+  assert.ok(/已折叠 12 条内容/.test(pageText), 'the row must say how much work it is doing')
+  assert.ok(/加速中/.test(pageText), 'the row must show its state')
+  assert.ok(/语言/.test(pageText) && /中文/.test(pageText) && /English/.test(pageText),
     'a language switch must be present')
   assert.equal(
-    /div\.|data-chat-flow-key|lc-ov/.test(treeText),
+    /div\.|data-chat-flow-key|lc-ov/.test(pageText),
     false,
     'the default view must not leak CSS selectors or attribute names'
   )
 
-  // 4b: the catalogue switch works on a *kind*, and it works even though the
-  //     surface it names is not on this page. This is the whole point of putting
-  //     controls in the catalogue: a reader can switch off a page they have not
-  //     opened yet.
+  // 4a-global: global switches (enable/disable and pixelSafe) toggle and persist.
+  const pageSwitches = findAll(pageTree, (n) => n.type === 'button' && n.props.role === 'switch')
+  assert.ok(pageSwitches.length >= 3, 'global switches (2) + live scope switches must render as role=switch')
+  const masterSwitch = pageSwitches[0]
+  const pixelSafeSwitch = pageSwitches[1]
+  assert.equal(masterSwitch.props['aria-checked'], 'true')
+  assert.equal(pixelSafeSwitch.props['aria-checked'], 'false')
+
+  pixelSafeSwitch.props.onClick()
+  assert.equal(window.__scrollBoost.report().pixelSafe, true, 'pixelSafe switch must enable pixelSafe')
+  assert.equal(bootStorage['dsh-scroll-boost.pixelSafe.v1'], '1', 'pixelSafe preference must persist')
+  window.__scrollBoost.setPixelSafe(false)
+  assert.equal(bootStorage['dsh-scroll-boost.pixelSafe.v1'], '0')
+
+  masterSwitch.props.onClick()
+  assert.equal(window.__scrollBoost.report().enabled, false, 'master switch must disable the engine')
+  assert.equal(bootStorage['dsh-scroll-boost.enabled.v1'], '0', 'disabled preference must persist')
+  window.__scrollBoost.enable()
+  assert.equal(bootStorage['dsh-scroll-boost.enabled.v1'], '1')
+  await sleep(500)
+
+  // 4b: the catalogue switch works on a *kind*, even when not on this page.
   const beforeKind = window.__scrollBoost.catalog().find((c) => c.id === 'trajectory')
   assert.equal(beforeKind.excluded, false)
   const kindOff = window.__scrollBoost.excludeKind('trajectory')
@@ -260,19 +307,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const afterKind = window.__scrollBoost.catalog().find((c) => c.id === 'trajectory')
   assert.equal(afterKind.excluded, true)
   assert.equal(afterKind.excludedByKind, true, 'the reason must be recorded as a kind switch')
-  // It survives a restart: the preference is stored under its own key.
   assert.ok(bootStorage['dsh-scroll-boost.excludedKinds.v1'], 'the kind switch must be persisted')
   assert.ok(
     bootStorage['dsh-scroll-boost.excludedKinds.v1'].indexOf('trajectory') !== -1,
     'the stored value must name the surface id'
   )
-  // An unknown id must be refused rather than stored as a dead switch.
   assert.equal(window.__scrollBoost.excludeKind('not-a-surface').ok, false)
   window.__scrollBoost.includeKind('trajectory')
   assert.equal(window.__scrollBoost.catalog().find((c) => c.id === 'trajectory').excluded, false)
 
-  // 4c: switching off the chat kind must actually remove the marks, and must
-  //     keep them off after the scanner runs again.
+  // 4c: switching off the chat kind must actually remove the marks, and keep them off.
   const chatMarked = () => document.querySelectorAll('[data-chat-flow-key][data-scrollboost-row]').length
   assert.ok(chatMarked() > 0, 'the chat rows start marked')
   window.__scrollBoost.excludeKind('chat-flow')
@@ -281,17 +325,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   window.__scrollBoost.includeKind('chat-flow')
   await sleep(400)
 
-  // 4a: one pass lists everything, not just what the idle scanner has adopted.
-  //     The fixture also holds a large third-party scroll area the scanner never
-  //     touched; discoverAll() must still find it.
+  // 4d: discoverAll() lists adapted surfaces on this page (chat + dsh-context).
   const listed = window.__scrollBoost.discoverAll()
-  assert.ok(listed.length >= 2, `discoverAll must list every optimizable area (got ${listed.length})`)
+  assert.ok(listed.length >= 2, `discoverAll must list every adapted area (got ${listed.length})`)
   assert.ok(
     listed.some((s) => /market|lc-ov/.test(s.className)),
-    'a third-party scroll area must appear even though the scanner ignored it'
+    'dsh-context scroll area must appear as an adapted surface'
   )
 
-  // 4b: enabled entries are pinned above disabled ones.
+  // 4e: enabled entries are pinned above disabled ones.
   const pinTarget = listed[listed.length - 1]
   window.__scrollBoost.exclude(pinTarget.key)
   const afterPin = window.__scrollBoost.discoverAll()
@@ -300,32 +342,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   assert.ok(firstOff !== -1 && firstOff > lastOn, 'every enabled entry must sort above every disabled one')
   window.__scrollBoost.include(pinTarget.key)
 
-  const buttons = findAll(tree, (n) => n.type === 'button')
-  assert.ok(buttons.length >= 2, 'there must be an exclude control and a rescan control')
-
-  const before = window.__scrollBoost.scopes()
-  assert.ok(before.length >= 1, 'the conversation must be listed as a scope')
-
-  // Find the action button of the first *live* row - the catalogue rows above
-  // carry no controls, so the row is located by its button, not its position.
+  // 4f: toggling the first live scope switch on the page tab excludes and restores it,
+  //     and does NOT render an empty orphan-exclusions card when the excluded container is on-page.
   const firstListed = window.__scrollBoost.discoverAll()[0]
   const target = { key: firstListed.key }
-  const markers = ['关掉加速', '恢复加速', 'Turn off', 'Turn on again']
-  // Both sections carry "turn off" buttons now: the catalogue switches a surface
-  // *kind* off, the live list switches one *container* off. The rows render in
-  // the same order the API reports, so the first live row is the first entry of
-  // discoverAll() - its control is the action that follows the catalogue's.
-  const allActions = findAll(tree, (n) => n.type === 'button' && markers.indexOf(textOf(n)) !== -1)
-  const catalogueCount = window.__scrollBoost.catalog().length
-  assert.ok(
-    allActions.length >= catalogueCount + 1,
-    `the catalogue (${catalogueCount}) and the live list both need controls, got ${allActions.length}`
-  )
-  const actionButton = allActions[catalogueCount]
-  assert.ok(actionButton, 'the live list must carry an action button')
-
   React.__reset()
-  actionButton.props.onClick()
+  const freshPageTree = Panel({})
+  const freshSwitches = findAll(freshPageTree, (n) => n.type === 'button' && n.props.role === 'switch')
+  const firstScopeSwitch = freshSwitches[2]
+  assert.ok(firstScopeSwitch, 'first live scope switch must exist after the 2 global switches')
+
+  firstScopeSwitch.props.onClick()
   await sleep(200)
 
   const afterExclude = window.__scrollBoost.scopes()
@@ -339,17 +366,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     'the excluded key is also reported in report().excluded'
   )
 
-  // 5: re-render offers the way back, from the same row.
+  // 5: re-render offers the way back via switch, and hides the orphan-exclusions card when no orphans exist.
   React.__reset()
   const tree2 = Panel({})
-  const restoreButtons = findAll(tree2, (n) => n.type === 'button' && /恢复加速|Turn on again/.test(textOf(n)))
-  assert.ok(
-    restoreButtons.length >= 1,
-    'an excluded page must offer a way to turn it back on'
+  assert.equal(
+    /不在当前页面的已关闭记录/.test(textOf(tree2)),
+    false,
+    'must not render an empty orphan-exclusions card when excluded containers are on the current page'
   )
+  const offScopeSwitches = findAll(
+    tree2,
+    (n) => n.type === 'button' && n.props.role === 'switch' && n.props['aria-checked'] === 'false'
+  ).slice(1) // skip pixelSafe switch
+  assert.ok(offScopeSwitches.length >= 1, 'an excluded page must offer an unchecked switch to turn it back on')
 
-  React.__reset()
-  restoreButtons[0].props.onClick()
+  offScopeSwitches[0].props.onClick()
   await sleep(400)
   const restored = window.__scrollBoost.scopes().find((s) => s.key === target.key)
   assert.ok(restored, 'restoring keeps the scope listed')
@@ -372,13 +403,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const zhFromHost = textOf(Panel({ locale: 'zh-CN' }))
   assert.ok(/滚动加速/.test(zhFromHost), 'a Chinese host locale must render Chinese')
 
-  // Switch to English through the control, then confirm it persisted and that a
-  // later render ignores the host locale in favour of the saved pick.
   React.__reset()
   const switchTree = Panel({ locale: 'zh-CN' })
   const enBtn = findAll(switchTree, (n) => n.type === 'button' && textOf(n) === 'English')[0]
   assert.ok(enBtn, 'the language switch must offer English')
-  React.__reset()
   enBtn.props.onClick()
   assert.equal(
     storageRef['dsh-scroll-boost.panelLang.v1'],
@@ -395,22 +423,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   assert.equal(/滚动加速/.test(afterPick), false)
 
   // 7: excluding the chat container via container-level exclude() makes the
-  //    catalogue row read as off, and clicking that catalogue button must
-  //    actually restore the container (not silently no-op on includeKind).
+  //    catalogue switch read as off in DSH tab, and toggling it restores the container.
   delete storageRef['dsh-scroll-boost.panelLang.v1']
   const chatScope = window.__scrollBoost.discoverAll().find((s) => s.surfaces.includes('chat-flow'))
   assert.ok(chatScope, 'chat container must be present in discoverAll()')
   window.__scrollBoost.exclude(chatScope.key)
   React.__reset()
+  const t0 = Panel({})
+  findAll(t0, (n) => n.type === 'button' && n.props.role === 'tab')[1].props.onClick()
+  React.__rerender()
   const treeExcludedChat = Panel({})
-  const catRestoreBtns = findAll(treeExcludedChat, (n) => n.type === 'button' && textOf(n) === '恢复加速')
-  assert.ok(catRestoreBtns.length >= 1, 'catalogue must offer restore for container-excluded chat')
-  catRestoreBtns[0].props.onClick()
+  const catRestoreSwitches = findAll(
+    treeExcludedChat,
+    (n) => n.type === 'button' && n.props.role === 'switch' && n.props['aria-checked'] === 'false' &&
+      /恢复加速 聊天记录/.test(n.props['aria-label'] || '')
+  )
+  assert.ok(catRestoreSwitches.length === 1, 'DSH tab must offer unchecked restore switch for container-excluded chat')
+  catRestoreSwitches[0].props.onClick()
   await sleep(400)
   assert.equal(
     window.__scrollBoost.scopes().find((s) => s.key === chatScope.key).excluded,
     false,
-    'clicking restore in the catalogue must clear a container-level exclusion too'
+    'toggling restore switch in the catalogue must clear a container-level exclusion too'
   )
 
   // 8: resetAll ("全部恢复") must appear for kind-only exclusions and clear them.
@@ -435,7 +469,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     'destroy() must remove the panel stylesheet'
   )
   dom.window.close()
-  console.log('settings panel test passed — registration, plain-language view, language switch, exclude/restore')
+  console.log('settings panel test passed — registration, icon, global switches, tabs, switch controls, language, exclude/restore')
 })().catch((error) => {
   console.error(error)
   process.exitCode = 1
