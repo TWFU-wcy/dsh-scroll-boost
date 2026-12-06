@@ -34,7 +34,7 @@
     "dsh": ">=0.2.0-rc.1"
   },
   "scripts": {
-    "test": "node --check lib/index.js && node --check lib/client.js && node test/meta.cjs && node test/regression.cjs && node test/smoke.cjs && node test/exclude.cjs && node test/panel.cjs",
+    "test": "node --check lib/index.js && node --check lib/client.js && node test/meta.cjs && node test/regression.cjs && node test/smoke.cjs && node test/exclude.cjs && node test/panel.cjs && node test/compat-plugins.cjs",
     "test:browser": "node test/run-harness.cjs harness-chat.html && node test/run-harness.cjs probe-drift.html && node test/run-harness.cjs probe-height.html && node test/run-harness.cjs probe-resize-plugin.html && node test/run-harness.cjs probe-traj-plugin.html && node test/run-harness.cjs probe-chunk-plugin.html && node test/run-harness.cjs probe-ptc.html && node test/run-harness.cjs probe-stream-plugin.html"
   },
   "devDependencies": {

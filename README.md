@@ -35,9 +35,20 @@
 | `approval-panel` | `[data-approval-scroll]` | 只加提示 | 审批卡片内部滚动口，同上 |
 | `question-panel` | `[data-question-scroll]` | 只加提示 | 提问面板内部滚动口，同上 |
 
-认不出来的界面仍走通用回退路径，所以 DSH 改版不会让插件彻底失效。文档缩放视口
-`[data-document-zoom-scrollport]` **有意不认**：它是缩放变换的目标，加合成提示会改变文档的
-栅格化方式。
+### 已适配的社区插件
+
+通用「猜列表」扫描很容易误伤使用多列瀑布流、自适应 CSS 网格、容器查询（`@container`）、代码编辑器或自带虚拟滚动的第三方插件。因此插件**默认关闭对未知容器的盲猜接管**：只对下列已核实过真实 DOM 结构的社区插件做分级适配，**未列出的其他插件默认完全不触碰**。
+
+| 插件 | 表面 ID | 策略 | 原因 |
+| --- | --- | --- | --- |
+| `dsh-better-sidebar` | `plugin-better-sidebar-sidechat` | 仅跳侧栏子聊天消息行（`[data-sidechat-transcript-row]`） | 避开 spacer / 提示条，且绝不触碰其 CodeMirror 编辑器、虚拟文件树与终端 |
+| `@michengai/dsh-archive-manager` | `plugin-archive-manager` | 跳单列归档会话行（`.dsham_settingsList`） | 单列长列表，行高稳定 |
+| `@michengai/dsh-skills-manager` | `plugin-skills-manager` | 仅跳技能与仓库行（`.dssm-skill-row` / `.dssm-repo-row`） | 避开懒加载哨兵 `.dssm-catalog-sentinel` 与提示行 |
+| `dshmarket` | `plugin-dshmarket` | 只给外层滚动口加 `will-change` 与滚动暂停扫描 | 市场采用 2 列瀑布流与容器查询，不钉死卡片高度，筛选与简介展开零干扰 |
+| `dsh-context` | `plugin-dsh-context` | 仅滚动时暂停后台扫描（`pause`，不加提示、不标卡片） | 仪表盘为自适应卡片网格且随筛选重排，保证逐像素零干扰 |
+| `@michengai/dsh-agency-agents` | `plugin-agency-agents` | 只给外层面板（`.aag-main-panel`）加提示与滚动避让 | 插件已内置 72px 卡片虚拟滚动，不干扰其虚拟化 |
+
+此外，文档缩放视口 `[data-document-zoom-scrollport]` **有意不认**：它是缩放变换的目标，加合成提示会改变文档的栅格化方式。
 
 ## 优化分层
 
@@ -53,7 +64,7 @@
 | H. 流式 containment | 正文还在流式增长时只加 `contain: layout` | 不打跳过标记、不钉高，等正文落定再交给 F / G |
 | I. 生命周期与缓存 | bfcache 暂停/恢复、失联表面剪枝、resize 从观察条目取值 | 这些都只在「缓存已经错了」时触发；稳态下不增加每帧成本 |
 
-扫描顺序是：表面发现 → 候选容器 → 行列表 → 逐行测量/标记。每一步都按空闲时间分片，避免启动时
+扫描顺序是：表面发现 → 逐行测量/标记 → 合成提示 → 块级/步级分块（不做全页通用猜测扫描）。每一步都按空闲时间分片，避免启动时
 产生长任务。首屏快扫是例外：它只跑一帧、只碰近端行，用来把「第一次可见帧就已经被优化」从几百
 毫秒提前到十几毫秒。分片内部采用**批量读写**：一个分片里的行先全部读完、再全部写入，把每行一次
 布局重算压成每批一次。
@@ -250,6 +261,8 @@ PTC 模式下的「思考过程」不是一个 Markdown 子树，而是一个**�
 | --- | --- |
 | `motion` | 行正在折叠 / 展开动画中（`data-chat-motion`）——此时行高在变 |
 | `virtualized` | 位于 DSH 已经虚拟化的表面内（轨迹页行不逐个打标记，改用静态规则） |
+| `embedded-widget` | 行内包含 `@changfenhuang/dsh-genui` 图表/3D/地图、`<canvas>`、`<iframe>`、CodeMirror 或 `.xterm` 终端，避免离屏跳过破坏画布或交互状态 |
+| `protected-container` | 位于受保护的编辑器、终端或自建虚拟化窗口容器内 |
 | `hidden` | 行处于 `hidden` 状态 |
 
 > 思考正文还在流式输出时并不计入 `skipReasons`：它根本不进打标记的流程，改由静态的
@@ -349,7 +362,7 @@ window.__scrollBoost.report()
 
 ```js
 window.__scrollBoost.report();   // 查看统计
-window.__scrollBoost.catalog();  // 能力清单：7 项界面，含是否在当前页
+window.__scrollBoost.catalog();  // 能力清单：7 项原生界面 + 6 项已适配社区插件，含是否在当前页
 window.__scrollBoost.scopes();   // 当前在管的滚动容器（含 key 与行数）
 window.__scrollBoost.discoverAll();  // 当前页面全部可加速项，已开启的在前
 window.__scrollBoost.excludeKind(id); // 按界面类型关掉（对没打开的页面也有效）
@@ -393,12 +406,14 @@ DSH 的插件列表从 `locale/<语言>.json` 读取显示文案（`meta.title` 
 - **首屏「优化生效」有延迟**：不是首屏渲染变慢，而是标记要等分片跑完。首屏快扫会在视图挂载后的
   下一帧就标记近端行，实测首次可见行标记约 14ms；离屏行仍然由空闲分片慢慢补齐，所以「整页都标记
   完」仍需要一点时间。
-- **依赖 DSH 的内部结构**：认的是 `[data-slot="conversation.chat.flow"]`、
-  `[data-conversation-scroll]`、`[data-trajectory-scroll]` 这些内部属性。DSH 改版后可能失效——
-  但插件会保留通用回退路径，且 `report().surfaces` 能直接看出当前认出了什么。
+- **依赖 DSH 与已适配插件的内部结构**：认的是 `[data-slot="conversation.chat.flow"]`、
+  `[data-conversation-scroll]`、`[data-trajectory-scroll]` 及已适配社区插件的稳定属性/类名。
+  采用白名单策略，未适配的第三方插件默认不触碰；若上游改版导致某表面不再命中，`report().surfaces`
+  能直接看出当前认出了什么，也可在设置页随时关闭对应项。
 - **不降低内存和加载时间**：DOM 节点仍在，只是离屏行不参与渲染。
-- **特殊布局可能误判**：嵌套行列表、绝对定位虚拟列表、`display: table-*`、sticky/fixed 行会被跳过
-  或只标记部分行。**这类页面请用 `exclude()` 单独关掉**，见下一节。
+- **动态高度或特殊交互表面**：嵌套行列表、绝对定位虚拟列表、`display: table-*`、sticky/fixed 行以及
+  含 Canvas / iframe / GenUI / CodeMirror / xterm 的行会被护栏自动跳过。如仍有页面表现不佳，
+  **可在设置页按界面类型或按容器单独关掉**，见下一节。
 - **Ctrl+F / 无障碍**：`content-visibility: auto` 的离屏内容仍可被浏览器查找；但极端情况下屏幕阅读器
   对「尚未渲染」的内容行为可能不同，遇到问题可 `disable()`。
 - **GPU 内存**：`will-change` 只在最多 8 个最大容器上使用；现代 Chromium 对 `scroll-position` 通常
@@ -409,29 +424,23 @@ DSH 的插件列表从 `locale/<语言>.json` 读取显示文案（`meta.title` 
 侧栏进入 **设置** → **Scroll Boost**。这一页有两个用途：告诉你插件擅长优化什么，以及让你单独
 关掉某一处。
 
-### 上半部分：这个插件会优化哪些界面（常驻能力清单）
+### 上半部分：常驻能力清单（原生界面 + 已适配社区插件）
 
-**不需要真的打开那些页面。** 下面 7 项是插件认得的所有界面，打开设置页就能看到：
+**不需要真的打开那些页面。** 打开设置页就会分两组列出全部 13 项已适配界面：
 
-| 界面 | 插件在这里做什么 |
-| --- | --- |
-| 聊天记录 | 让屏幕外的消息不参与布局和绘制。长会话里收益最大的一处 |
-| 会话滚动区 | 提示浏览器把滚动容器单独提升一层，少一次合成 |
-| 轨迹面板 | 跳过屏幕外的内容单元格 |
-| 摘要预览 | 不做跳过，只用来在滚动它时暂停后台扫描 |
-| 输入框 | 同上 |
-| 审批面板 | 同上 |
-| 提问面板 | 同上 |
+1. **DSH 原生界面（7 项）**：聊天记录、会话滚动区、轨迹面板、摘要预览、输入框、审批面板、提问面板；
+2. **已适配的社区插件（6 项）**：侧栏子聊天（Better Sidebar）、会话归档列表（Archive Manager）、技能目录列表（Skills Manager）、插件市场（dshmarket）、上下文洞察（dsh-context）、智能体目录（Agency Agents）。未列出的其他社区插件默认不会被触碰。
 
 每项标注「**本页**」或「**不在此页**」，所以你能一眼看出哪些正在生效、哪些只是“如果去那个页面
-就会生效”。**每一项右侧都有开关**——即使那一页当前没打开，也能直接关掉。
+就会生效”。**每一项右侧都有开关**——即使那一页当前没打开，也能直接关掉；对已关闭的项点「恢复加速」
+会一并清除类型级与容器级排除，顶部「全部恢复」也会同时清空两类排除记录。
 
-清单的代价极低：只做 7 次 `querySelector`，**零次布局读取**，所以每次打开设置页都会列出来。
+清单的代价极低：只做 13 次 `querySelector`，**零次布局读取**，所以每次打开设置页都会列出来。
 
 ### 下半部分：当前页面的检测结果
 
-点右上角 **重新检测** 会扫一遍整个文档，把当前页面里**所有**能加速的地方列成表，按「已开启优先、
-折叠内容多的优先」排序。关掉的沉到下面但不会消失。
+点右上角 **重新检测** 会检查当前页面里所有已适配界面，按「已开启优先、折叠内容多的优先」排序。
+关掉的沉到下面但不会消失。
 
 这一层是**快照**，不会自己跳动——读的时候行不会在你眼皮底下换位置。
 
@@ -455,7 +464,7 @@ DSH 的插件列表从 `locale/<语言>.json` 读取显示文案（`meta.title` 
 面板只是这组 API 的图形外壳，两者完全等价：
 
 ```js
-// 能力清单（7 项，含是否在当前页）
+// 能力清单（7 项原生界面 + 6 项已适配社区插件，含是否在当前页）
 window.__scrollBoost.catalog()
 
 // 按「界面类型」开关 —— 对没打开的页面也有效
@@ -531,7 +540,7 @@ npm test
 ```
 
 `npm test` 会做语法检查、插件元信息检查（`locale` 字典与 `icon` 约束）、回归测试、冒烟测试、
-排除机制测试和设置面板测试。
+排除机制测试、设置面板测试和社区插件精细兼容测试（`test/compat-plugins.cjs`）。
 
 设置面板测试（`test/panel.cjs`）用一个最小的 React 替身，验证：注册形状符合
 `settings.section` 的声明、设置项显示名是 **Scroll Boost** 且不以 `dsh-` 开头、**引擎不在时渲染

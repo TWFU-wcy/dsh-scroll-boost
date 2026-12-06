@@ -30,9 +30,14 @@ const HTML = `<!doctype html><html><head></head><body>
       ${Array.from({ length: 12 }, (_, i) => `<div class="turn" data-chat-flow-key="c-${i}">turn ${i}</div>`).join('')}
     </div>
   </div>
-  <div class="other-plugin-scroll" id="market" style="overflow-y:auto">
-    <div id="marketInner">
-      ${Array.from({ length: 16 }, (_, i) => `<div class="mk-card">card ${i}</div>`).join('')}
+  <div class="dsham_mainPanel" id="archive" style="overflow-y:auto">
+    <div class="dsham_settingsList" id="archiveInner">
+      ${Array.from({ length: 16 }, (_, i) => `<div class="dsham_row">session ${i}</div>`).join('')}
+    </div>
+  </div>
+  <div class="unadapted-plugin-scroll" id="unadapted" style="overflow-y:auto">
+    <div id="unadaptedInner">
+      ${Array.from({ length: 16 }, (_, i) => `<div class="unk-card">card ${i}</div>`).join('')}
     </div>
   </div>
   <div data-trajectory-scroll id="traj" style="overflow-y:auto">
@@ -65,16 +70,19 @@ function boot(storage) {
   setHeight(document.getElementById('scroller'), 600)
   setHeight(document.getElementById('flow'), 1400)
   for (const t of document.querySelectorAll('.turn')) setHeight(t, 100)
-  setHeight(document.getElementById('market'), 600)
-  setHeight(document.getElementById('marketInner'), 1600)
-  for (const c of document.querySelectorAll('.mk-card')) setHeight(c, 100)
+  setHeight(document.getElementById('archive'), 600)
+  setHeight(document.getElementById('archiveInner'), 1600)
+  for (const c of document.querySelectorAll('.dsham_row')) setHeight(c, 100)
+  setHeight(document.getElementById('unadapted'), 600)
+  setHeight(document.getElementById('unadaptedInner'), 1600)
+  for (const c of document.querySelectorAll('.unk-card')) setHeight(c, 100)
   setHeight(document.getElementById('traj'), 600)
 
   window.Element.prototype.getBoundingClientRect = function () {
     const h = heights.get(this) || 0
     return { width: h > 0 ? 800 : 0, height: h, top: 0, left: 0, right: h > 0 ? 800 : 0, bottom: h, x: 0, y: 0, toJSON() {} }
   }
-  for (const [id, ch, sh] of [['scroller', 600, 1400], ['market', 600, 1600], ['traj', 600, 1200]]) {
+  for (const [id, ch, sh] of [['scroller', 600, 1400], ['archive', 600, 1600], ['unadapted', 600, 1600], ['traj', 600, 1200]]) {
     const el = document.getElementById(id)
     Object.defineProperty(el, 'clientHeight', { configurable: true, value: ch })
     Object.defineProperty(el, 'scrollHeight', { configurable: true, value: sh })
@@ -116,34 +124,41 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   await sleep(700)
 
   const chatMarked = () => document.querySelectorAll('[data-chat-flow-key][data-scrollboost-row]').length
-  const marketMarked = () => document.querySelectorAll('.mk-card[data-scrollboost-row]').length
+  const archiveMarked = () => document.querySelectorAll('.dsham_row[data-scrollboost-row]').length
+  const unadaptedMarked = () => document.querySelectorAll('.unk-card[data-scrollboost-row]').length
 
   assert.ok(chatMarked() >= 10, `conversation rows must be marked (got ${chatMarked()})`)
-  assert.equal(marketMarked(), 16, 'the market-style list is adopted by shape, as in 0.7.x')
+  assert.equal(archiveMarked(), 16, 'adapted archive-manager list is optimized')
+  assert.equal(unadaptedMarked(), 0, 'unadapted third-party plugin cards must not be touched')
+  assert.equal(
+    document.getElementById('unadapted').hasAttribute('data-scrollboost-container'),
+    false,
+    'unadapted third-party container must not be hinted'
+  )
 
-  // 1. scopes() lists both containers, biggest first, with an accept-able key.
+  // 1. scopes() lists both adapted containers, biggest first, with an accept-able key.
   const scopes = window.__scrollBoost.scopes()
   assert.ok(Array.isArray(scopes))
   assert.ok(scopes.length >= 2, `both scroll containers must be listed (got ${scopes.length})`)
-  const marketScope = scopes.find((s) => s.className.indexOf('other-plugin-scroll') !== -1)
-  assert.ok(marketScope, 'the market container must be listed by its class signature')
-  assert.equal(marketScope.rows, 16)
-  assert.equal(typeof marketScope.key, 'string')
-  assert.ok(marketScope.key.length > 0)
-  assert.equal(marketScope.excluded, false)
+  const archiveScope = scopes.find((s) => s.className.indexOf('dsham_mainPanel') !== -1)
+  assert.ok(archiveScope, 'the archive container must be listed by its class signature')
+  assert.equal(archiveScope.rows, 16)
+  assert.equal(typeof archiveScope.key, 'string')
+  assert.ok(archiveScope.key.length > 0)
+  assert.equal(archiveScope.excluded, false)
 
   // 2. exclude() restores that container completely.
-  const done = window.__scrollBoost.exclude(marketScope.key)
+  const done = window.__scrollBoost.exclude(archiveScope.key)
   assert.equal(done.ok, true, 'exclude must succeed for a listed key')
-  assert.equal(marketMarked(), 0, 'an excluded container keeps no row marks')
+  assert.equal(archiveMarked(), 0, 'an excluded container keeps no row marks')
   assert.equal(
-    document.getElementById('market').hasAttribute('data-scrollboost-container'),
+    document.getElementById('archive').hasAttribute('data-scrollboost-container'),
     false,
     'an excluded container keeps no compositor hint'
   )
-  for (const card of document.querySelectorAll('.mk-card')) {
-    assert.equal(card.style.getPropertyValue('contain-intrinsic-size'), '', 'pinned heights are removed')
-    assert.equal(card.style.getPropertyValue('--sb-h'), '', 'the height readout is removed')
+  for (const row of document.querySelectorAll('.dsham_row')) {
+    assert.equal(row.style.getPropertyValue('contain-intrinsic-size'), '', 'pinned heights are removed')
+    assert.equal(row.style.getPropertyValue('--sb-h'), '', 'the height readout is removed')
   }
 
   // 3. The conversation on the same page is untouched.
@@ -162,7 +177,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   ;({ dom, window, document } = boot(storage))
   await sleep(700)
   assert.equal(
-    document.querySelectorAll('.mk-card[data-scrollboost-row]').length,
+    document.querySelectorAll('.dsham_row[data-scrollboost-row]').length,
     0,
     'a stored exclusion must still be honoured after a restart'
   )
@@ -177,7 +192,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   window.__scrollBoost.scanNow()
   await sleep(600)
   assert.equal(
-    document.querySelectorAll('.mk-card[data-scrollboost-row]').length,
+    document.querySelectorAll('.dsham_row[data-scrollboost-row]').length,
     16,
     'the container is adopted again after include()'
   )

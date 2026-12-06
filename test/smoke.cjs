@@ -11,9 +11,14 @@ const dom = new JSDOM(
     <main id="main">
       <div class="layout" id="layout-a"></div>
       <div class="layout" id="layout-b"></div>
-      <div id="list" style="overflow-y:auto">
-        <div id="wrapper">
-          ${Array.from({ length: 20 }, (_, i) => `<div class="row" data-test-h="100">row ${i}</div>`).join("")}
+      <div id="list" data-conversation-scroll style="overflow-y:auto">
+        <div id="wrapper" data-slot="conversation.chat.flow">
+          ${Array.from({ length: 20 }, (_, i) => `<div class="row" data-chat-flow-key="r-${i}" data-test-h="100">row ${i}</div>`).join("")}
+        </div>
+      </div>
+      <div id="unknown" class="unknown-plugin-scroll" style="overflow-y:auto">
+        <div id="unknownInner">
+          ${Array.from({ length: 16 }, (_, i) => `<div class="unk-row">unknown ${i}</div>`).join("")}
         </div>
       </div>
     </main>
@@ -35,6 +40,9 @@ setHeight(document.getElementById("layout-b"), 700);
 setHeight(document.getElementById("list"), 600);
 setHeight(document.getElementById("wrapper"), 2000);
 for (const row of document.querySelectorAll(".row")) setHeight(row, 100);
+setHeight(document.getElementById("unknown"), 600);
+setHeight(document.getElementById("unknownInner"), 1600);
+for (const row of document.querySelectorAll(".unk-row")) setHeight(row, 100);
 
 window.Element.prototype.getBoundingClientRect = function getBoundingClientRect() {
   const height = heights.get(this) || 0;
@@ -54,6 +62,9 @@ window.Element.prototype.getBoundingClientRect = function getBoundingClientRect(
 const list = document.getElementById("list");
 Object.defineProperty(list, "clientHeight", { configurable: true, value: 600 });
 Object.defineProperty(list, "scrollHeight", { configurable: true, value: 2000 });
+const unknown = document.getElementById("unknown");
+Object.defineProperty(unknown, "clientHeight", { configurable: true, value: 600 });
+Object.defineProperty(unknown, "scrollHeight", { configurable: true, value: 1600 });
 
 window.__ModuleLoader__ = {
   load({ id, factory }) {
@@ -115,6 +126,16 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     document.querySelectorAll(".layout[data-scrollboost-row]").length,
     0,
     "non-scrolling layout children must not be treated as rows"
+  );
+  assert.equal(
+    document.querySelectorAll(".unk-row[data-scrollboost-row]").length,
+    0,
+    "unadapted third-party plugin rows must never be touched"
+  );
+  assert.equal(
+    unknown.hasAttribute("data-scrollboost-container"),
+    false,
+    "unadapted third-party scroll containers must not be hinted"
   );
   assert.equal(list.hasAttribute("data-scrollboost-container"), true);
   const firstRow = document.querySelector(".row");
