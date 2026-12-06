@@ -128,11 +128,13 @@ Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 140
 // observer entry instead of forcing layout. Install a controllable stand-in
 // so a resize can be delivered exactly the way a browser delivers one.
 let resizeCallback = null
+const observedSet = new Set()
+let unobserveCalls = 0
 window.ResizeObserver = class {
   constructor(cb) { resizeCallback = cb }
-  observe() {}
-  unobserve() {}
-  disconnect() {}
+  observe(el) { observedSet.add(el) }
+  unobserve(el) { observedSet.delete(el); unobserveCalls++ }
+  disconnect() { observedSet.clear() }
 }
 
 // Deliver one resize the way a browser does: the entry carries contentRect,
@@ -443,6 +445,46 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     document.querySelectorAll('[data-scrollboost-row]').length >= 10,
     true
   )
+
+  // 7b. Chunks are observed by ResizeObserver too, and respond without rect reads.
+  const firstChunk = thinkBody.children[0]
+  assert.equal(observedSet.has(firstChunk), true, 'a pinned chunk must be observed by ResizeObserver')
+  rectReadsDuringDispatch = 0
+  dispatchResize(firstChunk, 540)
+  assert.equal(rectReadsDuringDispatch, 0, 'chunk resize must not force layout')
+  assert.equal(
+    firstChunk.style.getPropertyValue('contain-intrinsic-size'),
+    'auto 540px',
+    'chunk placeholder must follow ResizeObserver contentRect'
+  )
+
+  // 7c. Detached rows are pruned and unobserved so MAX_OBSERVED_ROWS (200)
+  //     cannot permanently fill up across conversation switches.
+  const flow = document.getElementById('flow')
+  const batchOne = []
+  for (let i = 0; i < 205; i++) {
+    const el = document.createElement('div')
+    el.className = 'turn ephemeral'
+    el.setAttribute('data-chat-flow-key', 'ephemeral-' + i)
+    setHeight(el, 100)
+    flow.appendChild(el)
+    batchOne.push(el)
+  }
+  window.__scrollBoost.scanNow()
+  await sleep(600)
+  for (const el of batchOne) el.remove()
+
+  const freshRow = document.createElement('div')
+  freshRow.className = 'turn'
+  freshRow.setAttribute('data-chat-flow-key', 'fresh-after-switch')
+  setHeight(freshRow, 120)
+  flow.appendChild(freshRow)
+  const unobserveBefore = unobserveCalls
+  window.__scrollBoost.scanNow()
+  await sleep(600)
+  assert.equal(freshRow.hasAttribute('data-scrollboost-row'), true, 'new row after switch must be marked')
+  assert.ok(unobserveCalls > unobserveBefore, 'detached rows must be unobserved when pruned')
+  assert.equal(observedSet.has(freshRow), true, 'new row must be observed after stale rows are pruned')
 
   assert.equal(typeof cleanup, 'function')
   cleanup()

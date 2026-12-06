@@ -138,7 +138,7 @@ function boot() {
   // `inject: []` really does get `ctx.slots === undefined` in the browser.
   const services = { slots }
   const ctx = {
-    effect(fn) { const d = fn(); return typeof d === 'function' ? d : () => {} }
+    effect(fn) { const d = fn(); window.__cleanup = typeof d === 'function' ? d : () => {}; return window.__cleanup }
   }
   for (const name of (window.__x.inject || [])) {
     if (services[name] !== undefined) ctx[name] = services[name]
@@ -180,6 +180,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   assert.ok(
     Array.isArray(window.__x.inject) && window.__x.inject.includes('slots'),
     "the client export must declare 'slots' in inject, or ctx.slots is undefined"
+  )
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  assert.ok(
+    Array.isArray(manifest.dsh && manifest.dsh.client && manifest.dsh.client.inject) &&
+    manifest.dsh.client.inject.includes('slots'),
+    "package.json dsh.client.inject must match exports.inject and include 'slots'"
   )
 
   // 1 + 2: the registration is the shape settings.section declares.
@@ -386,7 +392,46 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   )
   assert.equal(/滚动加速/.test(afterPick), false)
 
+  // 7: excluding the chat container via container-level exclude() makes the
+  //    catalogue row read as off, and clicking that catalogue button must
+  //    actually restore the container (not silently no-op on includeKind).
+  delete storageRef['dsh-scroll-boost.panelLang.v1']
+  const chatScope = window.__scrollBoost.discoverAll().find((s) => s.surfaces.includes('chat-flow'))
+  assert.ok(chatScope, 'chat container must be present in discoverAll()')
+  window.__scrollBoost.exclude(chatScope.key)
+  React.__reset()
+  const treeExcludedChat = Panel({})
+  const catRestoreBtns = findAll(treeExcludedChat, (n) => n.type === 'button' && textOf(n) === '恢复加速')
+  assert.ok(catRestoreBtns.length >= 1, 'catalogue must offer restore for container-excluded chat')
+  catRestoreBtns[0].props.onClick()
+  await sleep(400)
+  assert.equal(
+    window.__scrollBoost.scopes().find((s) => s.key === chatScope.key).excluded,
+    false,
+    'clicking restore in the catalogue must clear a container-level exclusion too'
+  )
+
+  // 8: resetAll ("全部恢复") must appear for kind-only exclusions and clear them.
+  window.__scrollBoost.excludeKind('trajectory')
+  React.__reset()
+  const treeKindOff = Panel({})
+  const resetAllBtn = findAll(treeKindOff, (n) => n.type === 'button' && textOf(n) === '全部恢复')[0]
+  assert.ok(resetAllBtn, 'resetAll button must appear when a kind is excluded')
+  resetAllBtn.props.onClick()
+  assert.equal(
+    window.__scrollBoost.catalog().find((c) => c.id === 'trajectory').excluded,
+    false,
+    'resetAll must restore excludedKinds as well'
+  )
+
+  // 9: destroy() cleans up the panel stylesheet too.
+  assert.ok(document.getElementById('dsh-scroll-boost-panel-style'), 'panel style exists before cleanup')
   window.__cleanup && window.__cleanup()
+  assert.equal(
+    document.getElementById('dsh-scroll-boost-panel-style'),
+    null,
+    'destroy() must remove the panel stylesheet'
+  )
   dom.window.close()
   console.log('settings panel test passed — registration, plain-language view, language switch, exclude/restore')
 })().catch((error) => {

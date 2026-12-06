@@ -35,6 +35,12 @@ const HTML = `<!doctype html><html><head></head><body>
       ${Array.from({ length: 16 }, (_, i) => `<div class="mk-card">card ${i}</div>`).join('')}
     </div>
   </div>
+  <div data-trajectory-scroll id="traj" style="overflow-y:auto">
+    <table><tbody>
+      <tr data-record-index="0"><td>e</td><td>content 0</td></tr>
+      <tr data-record-index="1"><td>e</td><td>content 1</td></tr>
+    </tbody></table>
+  </div>
 </body></html>`
 
 function boot(storage) {
@@ -62,12 +68,13 @@ function boot(storage) {
   setHeight(document.getElementById('market'), 600)
   setHeight(document.getElementById('marketInner'), 1600)
   for (const c of document.querySelectorAll('.mk-card')) setHeight(c, 100)
+  setHeight(document.getElementById('traj'), 600)
 
   window.Element.prototype.getBoundingClientRect = function () {
     const h = heights.get(this) || 0
     return { width: h > 0 ? 800 : 0, height: h, top: 0, left: 0, right: h > 0 ? 800 : 0, bottom: h, x: 0, y: 0, toJSON() {} }
   }
-  for (const [id, ch, sh] of [['scroller', 600, 1400], ['market', 600, 1600]]) {
+  for (const [id, ch, sh] of [['scroller', 600, 1400], ['market', 600, 1600], ['traj', 600, 1200]]) {
     const el = document.getElementById(id)
     Object.defineProperty(el, 'clientHeight', { configurable: true, value: ch })
     Object.defineProperty(el, 'scrollHeight', { configurable: true, value: sh })
@@ -174,6 +181,89 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     16,
     'the container is adopted again after include()'
   )
+
+  // 6. excludeKind('trajectory') removes the static trajectory CSS rule, and
+  //    includeKind('trajectory') restores it.
+  const styleText = () => (document.getElementById('dsh-scroll-boost-style') || {}).textContent || ''
+  assert.ok(
+    styleText().indexOf('[data-trajectory-scroll] tbody tr[data-record-index]') !== -1,
+    'trajectory static rule is active by default'
+  )
+  window.__scrollBoost.excludeKind('trajectory')
+  assert.equal(
+    styleText().indexOf('[data-trajectory-scroll] tbody tr[data-record-index]'),
+    -1,
+    'excludeKind("trajectory") must remove the static trajectory rule from the stylesheet'
+  )
+  assert.equal(
+    document.getElementById('traj').hasAttribute('data-scrollboost-container'),
+    false,
+    'excludeKind("trajectory") must drop its compositor hint'
+  )
+  window.__scrollBoost.includeKind('trajectory')
+  assert.ok(
+    styleText().indexOf('[data-trajectory-scroll] tbody tr[data-record-index]') !== -1,
+    'includeKind("trajectory") must restore the static trajectory rule'
+  )
+  await sleep(400)
+
+  // 6b. Per-container exclude() on the trajectory port disables its static rule too.
+  const trajScope = window.__scrollBoost.scopes().find((s) => s.surfaces.includes('trajectory'))
+  assert.ok(trajScope, 'trajectory port must be listed in scopes()')
+  window.__scrollBoost.exclude(trajScope.key)
+  assert.equal(
+    styleText().indexOf('[data-trajectory-scroll] tbody tr[data-record-index]'),
+    -1,
+    'excluding the trajectory container must also disable its static CSS rule'
+  )
+  window.__scrollBoost.include(trajScope.key)
+  assert.ok(
+    styleText().indexOf('[data-trajectory-scroll] tbody tr[data-record-index]') !== -1,
+    'including the trajectory container restores its static CSS rule'
+  )
+
+  // 7. excludeKind('conversation-scroll') disables ONLY the compositor hint on
+  //    the scroll port without suppressing chat-flow row skipping.
+  window.__scrollBoost.excludeKind('conversation-scroll')
+  await sleep(400)
+  assert.equal(
+    document.getElementById('scroller').hasAttribute('data-scrollboost-container'),
+    false,
+    'excludeKind("conversation-scroll") must remove the compositor hint'
+  )
+  assert.ok(
+    document.querySelectorAll('[data-chat-flow-key][data-scrollboost-row]').length >= 10,
+    'excludeKind("conversation-scroll") must not disable chat-flow row skipping'
+  )
+  window.__scrollBoost.includeKind('conversation-scroll')
+  await sleep(400)
+  assert.equal(
+    document.getElementById('scroller').hasAttribute('data-scrollboost-container'),
+    true,
+    'includeKind("conversation-scroll") restores the compositor hint'
+  )
+
+  // 8. excludeKind('chat-flow') clears chat rows and compact-markdown contain rule,
+  //    while leaving the conversation-scroll compositor hint intact.
+  window.__scrollBoost.excludeKind('chat-flow')
+  await sleep(400)
+  assert.equal(
+    document.querySelectorAll('[data-chat-flow-key][data-scrollboost-row]').length,
+    0,
+    'excludeKind("chat-flow") must unmark chat rows'
+  )
+  assert.equal(
+    styleText().indexOf('[data-markdown-variant="compact"]'),
+    -1,
+    'excludeKind("chat-flow") must omit the compact-markdown contain rule'
+  )
+  assert.equal(
+    document.getElementById('scroller').hasAttribute('data-scrollboost-container'),
+    true,
+    'excludeKind("chat-flow") must keep conversation-scroll hint intact'
+  )
+  window.__scrollBoost.includeKind('chat-flow')
+  await sleep(400)
 
   window.__cleanup()
   dom.window.close()

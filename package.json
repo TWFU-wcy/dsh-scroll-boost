@@ -46,7 +46,7 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "inject": [],
+      "inject": ["slots"],
       "immediately": true,
       "platform": "web"
     },
