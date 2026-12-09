@@ -42,10 +42,15 @@
 | 插件 | 表面 ID | 策略 | 原因 |
 | --- | --- | --- | --- |
 | `dsh-better-sidebar` | `plugin-better-sidebar-sidechat` | 仅跳侧栏子聊天消息行（`[data-sidechat-transcript-row]`） | 避开 spacer / 提示条，且绝不触碰其 CodeMirror 编辑器、虚拟文件树与终端 |
+| `dsh-better-sidebar` | `plugin-better-sidebar-panels` | 折叠变更列表与操作流屏幕外条目 | 避开 `[data-graph-scroll]` 虚拟提交图、虚拟文件树、编辑器与终端 |
 | `@michengai/dsh-archive-manager` | `plugin-archive-manager` | 跳单列归档会话行（`.dsham_settingsList`） | 单列长列表，行高稳定 |
 | `@michengai/dsh-skills-manager` | `plugin-skills-manager` | 仅跳技能与仓库行（`.dssm-skill-row` / `.dssm-repo-row`） | 避开懒加载哨兵 `.dssm-catalog-sentinel` 与提示行 |
-| `dshmarket` | `plugin-dshmarket` | 只给外层滚动口加 `will-change` 与滚动暂停扫描 | 市场采用 2 列瀑布流与容器查询，不钉死卡片高度，筛选与简介展开零干扰 |
-| `dsh-context` | `plugin-dsh-context` | 仅滚动时暂停后台扫描（`pause`，不加提示、不标卡片） | 仪表盘为自适应卡片网格且随筛选重排，保证逐像素零干扰 |
+| `dshmarket` | `plugin-dshmarket` | 折叠瀑布流与主题画廊屏幕外卡片 + 宽度变更自动解除钉高重测 | 兼容独立页与设置弹窗滚动口；宽度变化时解除钉高，确保 `Masonry` 分列与简介展开判断准确 |
+| `dsh-context` | `plugin-dsh-context` | 折叠总览会话卡片、统计瓦片与非虚拟化明细行 + 宽度变更重测 | 避开 `.lc-events`、`.lc-fa-list`、`.lc-cmd-list`、`.lc-br-flat`、`.lc-pulse-event-list` 五个自带虚拟滚动列表 |
+| `dsh-mcp-manager-plus` | `plugin-mcp-manager-plus` | 折叠 `.mcpmp-list` 内屏幕外 `.mcpmp-card` | 单列长列表，无重排冲突 |
+| `dsh-cost-meter` | `plugin-cost-meter` | 折叠费用占比与调用排行列表 | 避开 `.cm-grid-viewport` 虚拟化步骤热力图 |
+| `dsh-design-studio` | `plugin-design-studio` | 折叠首页与风格画廊卡片 + 宽度变更重测 | 绝不触碰 `.ddp-stage` 预览画布与 iframe |
+| `dsh-pet` | `plugin-pet` | 折叠待办与配置弹出列表屏幕外条目 | 独立弹层单列列表 |
 | `@michengai/dsh-agency-agents` | `plugin-agency-agents` | 只给外层面板（`.aag-main-panel`）加提示与滚动避让 | 插件已内置 72px 卡片虚拟滚动，不干扰其虚拟化 |
 
 此外，文档缩放视口 `[data-document-zoom-scrollport]` **有意不认**：它是缩放变换的目标，加合成提示会改变文档的栅格化方式。
@@ -362,9 +367,15 @@ window.__scrollBoost.report()
 
 ```js
 window.__scrollBoost.report();   // 查看统计
-window.__scrollBoost.catalog();  // 能力清单：7 项原生界面 + 6 项已适配社区插件，含是否在当前页
+window.__scrollBoost.catalog();  // 能力清单：7 项原生界面 + 11 项已适配社区插件，含是否在当前页
 window.__scrollBoost.scopes();   // 当前在管的滚动容器（含 key 与行数）
 window.__scrollBoost.discoverAll();  // 当前页面全部可加速项，已开启的在前
+window.__scrollBoost.discoverUnadapted(); // 当前页面未适配的可滚动区域（含语义标题与摘要）
+window.__scrollBoost.highlight(key);  // 在页面上高亮定位指定未适配区域
+window.__scrollBoost.clearHighlight();
+window.__scrollBoost.force(key);      // 强制对指定未适配容器开启加速
+window.__scrollBoost.unforce(key);    // 取消强制开启
+window.__scrollBoost.setExperimental(true); // 对未适配第三方页面启用实验性通用加速
 window.__scrollBoost.excludeKind(id); // 按界面类型关掉（对没打开的页面也有效）
 window.__scrollBoost.includeKind(id); // 按界面类型恢复
 window.__scrollBoost.exclude(key);    // 按容器关掉，永久生效
@@ -428,10 +439,10 @@ DSH 的插件列表从 `locale/<语言>.json` 读取显示文案（`meta.title` 
 
 侧栏进入 **设置** → **Scroll Boost**（DSH 0.2.2+ 会同时显示侧栏导航图标）。页面采用与 DSH 原生设置页一致的 760px 版式与下划线 Tab：
 
-- **顶部全局开关**：可直接开关「启用滚动加速」与「逐像素一致模式（关闭 `will-change` 合成提示，保持 LCD 文字抗锯齿）」，两者自动持久化。
-- **当前页面**（默认标签）：直接展示当前页面正在生效或已关闭的已适配界面，带原生 Switch 开关与「重新检测」「全部恢复」操作。
+- **顶部全局开关**：可直接开关「启用滚动加速」「逐像素一致模式（关闭 `will-change` 合成提示，保持 LCD 文字抗锯齿）」与「未适配页面实验性加速（默认关闭）」，三者自动持久化。
+- **当前页面**（默认标签）：直接展示当前页面正在生效或已关闭的已适配界面，带原生 Switch 开关与「重新检测」「全部恢复」操作；若页面存在未适配的可滚动区域，下方会提供折叠式「未适配的滚动区域」卡片，带语义标题、首屏内容摘要、**「定位」** 高亮预览按钮与逐容器强制开启开关。
 - **DSH 界面 (7)**：常驻列出全部 7 项原生界面（聊天记录、会话滚动区、轨迹面板、摘要预览、输入框、审批面板、提问面板），即使当前未打开也可预先开关。
-- **社区插件 (6)**：常驻列出 6 项精细适配的社区插件（Better Sidebar、Archive Manager、Skills Manager、dshmarket、dsh-context、Agency Agents）；未列出的其他社区插件默认不会被触碰。
+- **社区插件 (11)**：常驻列出 11 项精细适配的社区插件表面（Better Sidebar、Archive Manager、Skills Manager、dshmarket、dsh-context、MCP Manager Plus、Cost Meter、Design Studio、DSH Pet、Agency Agents）；未列出的其他社区插件默认不会被触碰。
 
 底部状态栏实时汇总本页界面数、折叠行数、思考分块数与已保护的交互组件数。
 
@@ -454,7 +465,7 @@ DSH 的插件列表从 `locale/<语言>.json` 读取显示文案（`meta.title` 
 面板只是这组 API 的图形外壳，两者完全等价：
 
 ```js
-// 能力清单（7 项原生界面 + 6 项已适配社区插件，含是否在当前页）
+// 能力清单（7 项原生界面 + 11 项已适配社区插件，含是否在当前页）
 window.__scrollBoost.catalog()
 
 // 按「界面类型」开关 —— 对没打开的页面也有效
@@ -490,6 +501,8 @@ window.__scrollBoost.include(key)
 | --- | --- |
 | `dsh-scroll-boost.enabled.v1` | 全局启用开关（`1` / `0`） |
 | `dsh-scroll-boost.pixelSafe.v1` | 逐像素一致模式（`1` / `0`） |
+| `dsh-scroll-boost.experimental.v1` | 未适配页面实验性通用加速（`1` / `0`，默认关闭） |
+| `dsh-scroll-boost.forced.v1` | 手动强制开启加速的未适配容器 key 列表 |
 | `dsh-scroll-boost.excluded.v1` | 按容器关掉的 key |
 | `dsh-scroll-boost.excludedKinds.v1` | 按界面类型关掉的 id |
 | `dsh-scroll-boost.panelLang.v1` | 设置页语言选择（`zh` / `en`） |
