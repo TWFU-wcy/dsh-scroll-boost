@@ -44,7 +44,16 @@ function boot(html, setupHeights) {
     const h = heights.get(this) || 0
     return { width: h > 0 ? 800 : 0, height: h, top: 0, left: 0, right: h > 0 ? 800 : 0, bottom: h, x: 0, y: 0, toJSON() {} }
   }
-  window.ResizeObserver = class { constructor() {} observe() {} unobserve() {} disconnect() {} }
+  const resizeCallbacks = []
+  window.ResizeObserver = class {
+    constructor(cb) { resizeCallbacks.push(cb) }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  const triggerWidthResize = (target, width, height = 174) => {
+    for (const cb of resizeCallbacks) cb([{ target, contentRect: { width, height } }])
+  }
   window.__ModuleLoader__ = {
     load({ factory }) {
       window.__x = factory((spec) => {
@@ -65,11 +74,11 @@ function boot(html, setupHeights) {
     slots: { inject(owner, cb) { cb(); return () => {} }, register() { return () => {} } },
     effect(fn) { window.__cleanup = fn() }
   })
-  return { dom, window, document }
+  return { dom, window, document, triggerWidthResize }
 }
 
 ;(async () => {
-  // 1. dsh-context dashboard alongside chat + GenUI widget inside chat
+  // 1. dsh-context deep adaptation alongside chat + GenUI widget inside chat + virtualized list guards
   {
     const html = `<!doctype html><html><body>
       <div id="scroller" data-conversation-scroll style="overflow-y:auto">
@@ -87,30 +96,78 @@ function boot(html, setupHeights) {
         <div class="lc-ov-page">
           <div class="lc-ov-pagescroll" id="dash" style="overflow-y:auto">
             <div class="lc-ov-pagecontent" id="dashContent">
+              <div class="lc-ov-tallies" id="dashTallies">
+                ${Array.from({ length: 8 }, (_, i) => `<button class="lc-ov-tally">tally ${i}</button>`).join('')}
+              </div>
               <div class="lc-ov-grid" id="dashGrid">
                 ${Array.from({ length: 30 }, (_, i) => `<button class="lc-ov-session">s${i}</button>`).join('')}
               </div>
+              <div class="lc-br-body" id="dashBrBody">
+                ${Array.from({ length: 6 }, (_, i) => `<div class="lc-br-elem">el ${i}</div>`).join('')}
+              </div>
+              <div class="lc-cmd-progs-list" id="dashProgs">
+                ${Array.from({ length: 6 }, (_, i) => `<button class="lc-cmd-prog">prog ${i}</button>`).join('')}
+              </div>
+              <ul class="lc-pulse-work-list" id="dashPulseWork">
+                ${Array.from({ length: 6 }, (_, i) => `<li>work ${i}</li>`).join('')}
+              </ul>
+              <div class="lc-events" id="lcEvents" style="overflow-y:auto">
+                <div class="lc-row-pad" style="height:100px"></div>
+                ${Array.from({ length: 10 }, (_, i) => `<div class="lc-event">ev ${i}</div>`).join('')}
+              </div>
+              <div class="lc-fa-list" id="lcFaList" style="overflow-y:auto">
+                <div class="lc-row-pad" style="height:100px"></div>
+                ${Array.from({ length: 10 }, (_, i) => `<div class="lc-fa-item">fa ${i}</div>`).join('')}
+              </div>
+              <div class="lc-cmd-list" id="lcCmdList" style="overflow-y:auto">
+                <div class="lc-row-pad" style="height:100px"></div>
+                ${Array.from({ length: 10 }, (_, i) => `<div class="lc-cmd-item">cmd ${i}</div>`).join('')}
+              </div>
+              <div class="lc-br-flat" id="lcBrFlat" style="overflow-y:auto">
+                <div class="lc-row-pad" style="height:100px"></div>
+                ${Array.from({ length: 10 }, (_, i) => `<div class="lc-br-elem">flat ${i}</div>`).join('')}
+              </div>
+              <ul class="lc-comms-list lc-pulse-event-list" id="lcPulseEvents" style="overflow-y:auto">
+                <li style="height:100px"></li>
+                ${Array.from({ length: 10 }, (_, i) => `<li class="lc-comms-event">pe ${i}</li>`).join('')}
+              </ul>
             </div>
           </div>
         </div>
       </div>
       <div class="random-third-party-scroll" id="unknown" style="overflow-y:auto">
+        <h3>第三方目录</h3>
         <div id="unknownList">
           ${Array.from({ length: 25 }, (_, i) => `<div class="random-card">c${i}</div>`).join('')}
         </div>
       </div>
+      <div class="random-virt-scroll" id="unknownVirt" style="overflow-y:auto">
+        <div id="unknownVirtList">
+          <div class="lc-row-pad" style="height:300px"></div>
+          ${Array.from({ length: 10 }, (_, i) => `<div class="virt-card">v${i}</div>`).join('')}
+        </div>
+      </div>
     </body></html>`
 
-    const { dom, window, document } = boot(html, (doc, setH, setS) => {
+    const { dom, window, document, triggerWidthResize } = boot(html, (doc, setH, setS) => {
       setS(doc.getElementById('scroller'), 600, 2000)
       setH(doc.getElementById('flow'), 2000)
       for (const el of doc.querySelectorAll('.turn')) setH(el, 120)
       setS(doc.getElementById('dash'), 600, 3000)
       setH(doc.getElementById('dashGrid'), 2800)
       for (const el of doc.querySelectorAll('.lc-ov-session')) setH(el, 174)
+      for (const el of doc.querySelectorAll('.lc-ov-tally')) setH(el, 32)
+      for (const el of doc.querySelectorAll('#dashBrBody .lc-br-elem')) setH(el, 36)
+      for (const el of doc.querySelectorAll('.lc-cmd-prog')) setH(el, 28)
+      for (const el of doc.querySelectorAll('#dashPulseWork li')) setH(el, 48)
+      for (const id of ['lcEvents', 'lcFaList', 'lcCmdList', 'lcBrFlat', 'lcPulseEvents']) setS(doc.getElementById(id), 320, 1200)
+      for (const el of doc.querySelectorAll('.lc-event, .lc-fa-item, .lc-cmd-item, #lcBrFlat .lc-br-elem, .lc-comms-event')) setH(el, 40)
       setS(doc.getElementById('unknown'), 600, 2600)
       setH(doc.getElementById('unknownList'), 2500)
       for (const el of doc.querySelectorAll('.random-card')) setH(el, 100)
+      setS(doc.getElementById('unknownVirt'), 600, 1600)
+      setH(doc.getElementById('unknownVirtList'), 1500)
+      for (const el of doc.querySelectorAll('.virt-card')) setH(el, 80)
     })
     await sleep(600)
 
@@ -120,13 +177,25 @@ function boot(html, setupHeights) {
     assert.equal(document.getElementById('iframe-turn').hasAttribute('data-scrollboost-row'), false)
     assert.ok((window.__scrollBoost.report().skipReasons['embedded-widget'] || 0) >= 2)
 
-    // dsh-context: 0 cards marked, 0 will-change hint, scroll pauses background scans
-    assert.equal(document.querySelectorAll('.lc-ov-session[data-scrollboost-row]').length, 0)
-    assert.equal(document.getElementById('dash').hasAttribute('data-scrollboost-container'), false)
-    document.getElementById('dash').dispatchEvent(new window.Event('scroll'))
-    assert.equal(window.__scrollBoost.report().scrolling, true, 'scrolling dsh-context must pause background scans')
+    // dsh-context deep optimization: non-virtualized cards/tallies/elems marked, scroll port hinted,
+    // 5 virtualized lists completely untouched
+    assert.equal(document.querySelectorAll('.lc-ov-session[data-scrollboost-row]').length, 30, 'dsh-context overview cards must be marked')
+    assert.equal(document.querySelectorAll('.lc-ov-tally[data-scrollboost-row]').length, 8, 'dsh-context tallies must be marked')
+    assert.equal(document.querySelectorAll('#dashBrBody .lc-br-elem[data-scrollboost-row]').length, 6, 'dsh-context browser group items must be marked')
+    assert.equal(document.querySelectorAll('.lc-cmd-prog[data-scrollboost-row]').length, 6, 'dsh-context command programs must be marked')
+    assert.equal(document.querySelectorAll('#dashPulseWork li[data-scrollboost-row]').length, 6, 'dsh-context pulse work items must be marked')
+    assert.equal(document.getElementById('dash').hasAttribute('data-scrollboost-container'), true, 'dsh-context scroll port gets compositor hint')
+    assert.equal(document.querySelectorAll('#lcEvents [data-scrollboost-row], #lcFaList [data-scrollboost-row], #lcCmdList [data-scrollboost-row], #lcBrFlat [data-scrollboost-row], #lcPulseEvents [data-scrollboost-row]').length, 0, 'dsh-context self-virtualized lists must never be touched')
 
-    // Unknown third-party plugin: completely untouched and unlisted
+    // Width resize on dsh-context grid unmarks cards for safe reflow, then re-marks after debounce
+    const grid = document.getElementById('dashGrid')
+    triggerWidthResize(grid, 800)
+    triggerWidthResize(grid, 420)
+    assert.equal(document.querySelectorAll('.lc-ov-session[data-scrollboost-row]').length, 0, 'width resize must immediately unmark grid cards')
+    await sleep(450)
+    assert.equal(document.querySelectorAll('.lc-ov-session[data-scrollboost-row]').length, 30, 'grid cards must re-mark after resize settles')
+
+    // Unknown third-party plugin: completely untouched and unlisted by default
     assert.equal(document.querySelectorAll('.random-card[data-scrollboost-row]').length, 0)
     assert.equal(document.getElementById('unknown').hasAttribute('data-scrollboost-container'), false)
     assert.equal(
@@ -135,38 +204,72 @@ function boot(html, setupHeights) {
       'unadapted plugin must not appear in discoverAll()'
     )
 
+    // force() + unforce() + experimental mode
+    const unadapted = window.__scrollBoost.discoverUnadapted()
+    const targetEntry = unadapted.find((u) => u.title.zh.includes('第三方目录'))
+    assert.ok(targetEntry, 'discoverUnadapted must surface non-virtualized third-party area')
+    window.__scrollBoost.force(targetEntry.key)
+    await sleep(450)
+    assert.equal(document.querySelectorAll('.random-card[data-scrollboost-row]').length, 25, 'force() must mark third-party rows')
+    assert.equal(document.getElementById('unknown').hasAttribute('data-scrollboost-container'), true, 'force() must hint third-party port')
+    window.__scrollBoost.unforce(targetEntry.key)
+    assert.equal(document.querySelectorAll('.random-card[data-scrollboost-row]').length, 0, 'unforce() must remove marks')
+
+    window.__scrollBoost.setExperimental(true)
+    await sleep(450)
+    assert.equal(document.querySelectorAll('.random-card[data-scrollboost-row]').length, 25, 'experimental mode must optimize non-virtualized third-party lists')
+    assert.equal(document.querySelectorAll('.virt-card[data-scrollboost-row]').length, 0, 'experimental mode must skip virtualized lists')
+    window.__scrollBoost.setExperimental(false)
+    assert.equal(document.querySelectorAll('.random-card[data-scrollboost-row]').length, 0, 'disabling experimental mode must clean up generic marks')
+
     window.__cleanup()
     dom.window.close()
   }
 
-  // 2. dshmarket: hint on outer scroll port only, 0 masonry cards marked
+  // 2. dshmarket: masonry cards + theme gallery cards marked, width-reset safe, excludeKind removes all
   {
     const html = `<!doctype html><html><body>
       <div id="hostPort" style="overflow-y:auto">
         <div data-dsh-market-root="">
-          <div class="masonry">
-            <div class="masonryCol" id="col">
-              ${Array.from({ length: 30 }, (_, i) => `<div class="irow">card ${i}</div>`).join('')}
+          <div class="nUhMVa_masonry">
+            <div class="nUhMVa_masonryCol" id="col">
+              ${Array.from({ length: 30 }, (_, i) => `<div class="nUhMVa_card">card ${i}</div>`).join('')}
             </div>
+          </div>
+          <div class="nUhMVa_themeGallery" id="themes">
+            ${Array.from({ length: 8 }, (_, i) => `<div class="nUhMVa_themeCard">theme ${i}</div>`).join('')}
           </div>
         </div>
       </div>
     </body></html>`
 
-    const { dom, window, document } = boot(html, (doc, setH, setS) => {
+    const { dom, window, document, triggerWidthResize } = boot(html, (doc, setH, setS) => {
       setS(doc.getElementById('hostPort'), 700, 3200)
       setH(doc.getElementById('col'), 3000)
-      for (const el of doc.querySelectorAll('.irow')) setH(el, 100)
+      for (const el of doc.querySelectorAll('.nUhMVa_card')) setH(el, 100)
+      setH(doc.getElementById('themes'), 800)
+      for (const el of doc.querySelectorAll('.nUhMVa_themeCard')) setH(el, 180)
     })
     await sleep(600)
 
-    assert.equal(document.querySelectorAll('.irow[data-scrollboost-row]').length, 0, 'dshmarket cards must never be pinned')
+    assert.equal(document.querySelectorAll('.nUhMVa_card[data-scrollboost-row]').length, 30, 'dshmarket masonry cards must be marked')
+    assert.equal(document.querySelectorAll('.nUhMVa_themeCard[data-scrollboost-row]').length, 8, 'dshmarket theme gallery cards must be marked')
     assert.equal(document.getElementById('hostPort').hasAttribute('data-scrollboost-container'), true, 'dshmarket outer scroll port gets compositor hint')
+
+    const masonry = document.querySelector('.nUhMVa_masonry')
+    triggerWidthResize(masonry, 900)
+    triggerWidthResize(masonry, 620)
+    assert.equal(document.querySelectorAll('.nUhMVa_card[data-scrollboost-row]').length, 0, 'dshmarket width resize must unmark cards immediately for Masonry balanceColumns')
+    await sleep(450)
+    assert.equal(document.querySelectorAll('.nUhMVa_card[data-scrollboost-row]').length, 30, 'dshmarket cards must re-mark after width resize')
+
     window.__scrollBoost.excludeKind('plugin-dshmarket')
+    assert.equal(document.querySelectorAll('.nUhMVa_card[data-scrollboost-row], .nUhMVa_themeCard[data-scrollboost-row]').length, 0, 'excluding plugin-dshmarket removes card marks')
     assert.equal(document.getElementById('hostPort').hasAttribute('data-scrollboost-container'), false, 'excluding plugin-dshmarket removes hint')
     window.__scrollBoost.includeKind('plugin-dshmarket')
-    await sleep(400)
+    await sleep(500)
     assert.equal(document.getElementById('hostPort').hasAttribute('data-scrollboost-container'), true, 're-enabling plugin-dshmarket restores hint')
+    assert.equal(document.querySelectorAll('.nUhMVa_card[data-scrollboost-row]').length, 30, 're-enabling plugin-dshmarket restores card marks')
 
     window.__cleanup()
     dom.window.close()
@@ -260,6 +363,63 @@ function boot(html, setupHeights) {
 
     assert.equal(document.querySelectorAll('.aag-expert-card[data-scrollboost-row]').length, 0, 'agency-agents virtualized cards must stay untouched')
     assert.equal(document.getElementById('aagPanel').hasAttribute('data-scrollboost-container'), true, 'agency-agents outer panel gets compositor hint')
+
+    window.__cleanup()
+    dom.window.close()
+  }
+
+  // 5. Newly adapted installed plugins: mcp-manager-plus, cost-meter, design-studio, pet
+  {
+    const html = `<!doctype html><html><body>
+      <div id="settingsPort" style="overflow-y:auto">
+        <div class="mcpmp-root">
+          <div class="mcpmp-list">
+            ${Array.from({ length: 10 }, (_, i) => `<div class="mcpmp-card">mcp ${i}</div>`).join('')}
+          </div>
+        </div>
+        <div class="cm-section">
+          <ol class="cm-stat-share-list">
+            ${Array.from({ length: 8 }, (_, i) => `<li class="cm-share-li">share ${i}</li>`).join('')}
+          </ol>
+          <div class="cm-grid-viewport" id="cmGrid" style="overflow-y:auto">
+            ${Array.from({ length: 12 }, (_, i) => `<button class="cm-step-cell">s${i}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+      <div class="ddp-homebd" id="ddpHome" style="overflow-y:auto">
+        <div class="ddp-recent">
+          ${Array.from({ length: 6 }, (_, i) => `<button class="wk">work ${i}</button>`).join('')}
+        </div>
+      </div>
+      <div class="ddp-stage" id="ddpStage" style="overflow-y:auto">
+        ${Array.from({ length: 6 }, (_, i) => `<div class="ddp-cell">cell ${i}</div>`).join('')}
+      </div>
+      <ul class="dsh-pet-todo-list" id="petTodos" style="overflow-y:auto">
+        ${Array.from({ length: 8 }, (_, i) => `<li class="pet-todo">todo ${i}</li>`).join('')}
+      </ul>
+    </body></html>`
+
+    const { dom, window, document } = boot(html, (doc, setH, setS) => {
+      setS(doc.getElementById('settingsPort'), 600, 2400)
+      for (const el of doc.querySelectorAll('.mcpmp-card')) setH(el, 80)
+      for (const el of doc.querySelectorAll('.cm-share-li')) setH(el, 32)
+      setS(doc.getElementById('cmGrid'), 240, 800)
+      for (const el of doc.querySelectorAll('.cm-step-cell')) setH(el, 20)
+      setS(doc.getElementById('ddpHome'), 600, 1400)
+      for (const el of doc.querySelectorAll('.wk')) setH(el, 160)
+      setS(doc.getElementById('ddpStage'), 600, 1400)
+      for (const el of doc.querySelectorAll('.ddp-cell')) setH(el, 220)
+      setS(doc.getElementById('petTodos'), 300, 800)
+      for (const el of doc.querySelectorAll('.pet-todo')) setH(el, 44)
+    })
+    await sleep(600)
+
+    assert.equal(document.querySelectorAll('.mcpmp-card[data-scrollboost-row]').length, 10, 'mcp-manager-plus cards must be marked')
+    assert.equal(document.querySelectorAll('.cm-share-li[data-scrollboost-row]').length, 8, 'cost-meter share list items must be marked')
+    assert.equal(document.querySelectorAll('.cm-step-cell[data-scrollboost-row]').length, 0, 'cost-meter step heatmap must stay untouched')
+    assert.equal(document.querySelectorAll('.wk[data-scrollboost-row]').length, 6, 'design-studio recent cards must be marked')
+    assert.equal(document.querySelectorAll('.ddp-cell[data-scrollboost-row]').length, 0, 'design-studio stage must stay untouched')
+    assert.equal(document.querySelectorAll('.pet-todo[data-scrollboost-row]').length, 8, 'dsh-pet todo items must be marked')
 
     window.__cleanup()
     dom.window.close()

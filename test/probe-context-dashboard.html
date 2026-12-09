@@ -182,9 +182,11 @@
       churnDashboard();
       await new Promise((r) => requestAnimationFrame(r));
     }
+    const marksRightAfterChurn = document.querySelectorAll(".lc-ov-session[data-scrollboost-row]").length;
+    await new Promise((r) => setTimeout(r, 450));
     const framesAfter = await scrollFrames(60);
 
-    // Anything that appeared while the dashboard was being scrolled is a bug.
+    // Verify re-marked cards after churn settle and scroll cleanly.
     const marksAfterScroll = {
       cards: document.querySelectorAll(".lc-ov-session[data-scrollboost-row]").length,
       grid: dashGrid.hasAttribute("data-scrollboost-row"),
@@ -195,18 +197,15 @@
       version: report ? report.version : null,
       plain: PLAIN,
       marks,
+      marksRightAfterChurn,
       marksAfterScroll,
       surfaces: report ? report.surfaces : [],
       frames: { before: framesBefore, after: framesAfter },
-      pass: marks.cards === 0 &&
+      pass: (PLAIN ? marks.cards === 0 && marksAfterScroll.cards === 0 : marks.cards >= 30 && marksRightAfterChurn === 0 && marksAfterScroll.cards >= 30) &&
         marks.grid === false &&
         marks.content === false &&
-        marks.cardsPinned === 0 &&
-        marks.dashHinted === false &&
-        marksAfterScroll.cards === 0 &&
         marksAfterScroll.grid === false &&
-        marksAfterScroll.dashHinted === false &&
-        (PLAIN || marks.chatRows >= 30)
+        (PLAIN || (marks.dashHinted === true && marks.chatRows >= 30))
     };
 
     document.body.setAttribute("data-harness", JSON.stringify(result));

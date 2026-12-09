@@ -42,6 +42,12 @@ const HTML = `<!doctype html><html><head></head><body>
       </div>
     </div>
   </div>
+  <div id="thirdParty" style="overflow-y:auto">
+    <h3>模型列表</h3>
+    <div id="thirdPartyList">
+      ${Array.from({ length: 8 }, (_, i) => `<div class="tp-item">模型项 ${i}</div>`).join('')}
+    </div>
+  </div>
 </body></html>`
 
 // A very small React stand-in: enough for createElement + hooks as the panel
@@ -102,6 +108,12 @@ function boot() {
   const dash = document.getElementById('dash')
   Object.defineProperty(dash, 'clientHeight', { configurable: true, value: 600 })
   Object.defineProperty(dash, 'scrollHeight', { configurable: true, value: 2600 })
+  setHeight(document.getElementById('thirdParty'), 500)
+  setHeight(document.getElementById('thirdPartyList'), 1200)
+  for (const c of document.querySelectorAll('.tp-item')) setHeight(c, 150)
+  const thirdParty = document.getElementById('thirdParty')
+  Object.defineProperty(thirdParty, 'clientHeight', { configurable: true, value: 500 })
+  Object.defineProperty(thirdParty, 'scrollHeight', { configurable: true, value: 1200 })
 
   const storage = {}
   Object.defineProperty(window, 'localStorage', {
@@ -278,19 +290,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     'the default view must not leak CSS selectors or attribute names'
   )
 
-  // 4a-global: global switches (enable/disable and pixelSafe) toggle and persist.
+  // 4a-global: global switches (enable/disable, pixelSafe, experimental) toggle and persist.
   const pageSwitches = findAll(pageTree, (n) => n.type === 'button' && n.props.role === 'switch')
-  assert.ok(pageSwitches.length >= 3, 'global switches (2) + live scope switches must render as role=switch')
+  assert.ok(pageSwitches.length >= 4, 'global switches (3) + live scope switches must render as role=switch')
   const masterSwitch = pageSwitches[0]
   const pixelSafeSwitch = pageSwitches[1]
+  const experimentalSwitch = pageSwitches[2]
   assert.equal(masterSwitch.props['aria-checked'], 'true')
   assert.equal(pixelSafeSwitch.props['aria-checked'], 'false')
+  assert.equal(experimentalSwitch.props['aria-checked'], 'false')
 
   pixelSafeSwitch.props.onClick()
   assert.equal(window.__scrollBoost.report().pixelSafe, true, 'pixelSafe switch must enable pixelSafe')
   assert.equal(bootStorage['dsh-scroll-boost.pixelSafe.v1'], '1', 'pixelSafe preference must persist')
   window.__scrollBoost.setPixelSafe(false)
   assert.equal(bootStorage['dsh-scroll-boost.pixelSafe.v1'], '0')
+
+  experimentalSwitch.props.onClick()
+  assert.equal(window.__scrollBoost.report().experimental, true, 'experimental switch must enable experimental mode')
+  assert.equal(bootStorage['dsh-scroll-boost.experimental.v1'], '1', 'experimental preference must persist')
+  window.__scrollBoost.setExperimental(false)
+  assert.equal(bootStorage['dsh-scroll-boost.experimental.v1'], '0')
+  await sleep(300)
 
   masterSwitch.props.onClick()
   assert.equal(window.__scrollBoost.report().enabled, false, 'master switch must disable the engine')
@@ -349,8 +370,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   React.__reset()
   const freshPageTree = Panel({})
   const freshSwitches = findAll(freshPageTree, (n) => n.type === 'button' && n.props.role === 'switch')
-  const firstScopeSwitch = freshSwitches[2]
-  assert.ok(firstScopeSwitch, 'first live scope switch must exist after the 2 global switches')
+  const firstScopeSwitch = freshSwitches[3]
+  assert.ok(firstScopeSwitch, 'first live scope switch must exist after the 3 global switches')
 
   firstScopeSwitch.props.onClick()
   await sleep(200)
@@ -377,7 +398,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const offScopeSwitches = findAll(
     tree2,
     (n) => n.type === 'button' && n.props.role === 'switch' && n.props['aria-checked'] === 'false'
-  ).slice(1) // skip pixelSafe switch
+  ).slice(2) // skip pixelSafe and experimental switches
   assert.ok(offScopeSwitches.length >= 1, 'an excluded page must offer an unchecked switch to turn it back on')
 
   offScopeSwitches[0].props.onClick()
@@ -459,6 +480,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     false,
     'resetAll must restore excludedKinds as well'
   )
+
+  // 8b: unadapted section lists readable descriptors, locate highlights, and force switch persists.
+  const unadaptedList = window.__scrollBoost.discoverUnadapted()
+  assert.equal(unadaptedList.length, 1, 'third-party scrollable area must appear in discoverUnadapted()')
+  assert.ok(unadaptedList[0].title.zh.includes('模型列表'), 'unadapted title must use readable heading')
+  assert.equal(/div\.|tp-item/.test(unadaptedList[0].title.zh + unadaptedList[0].subtitle.zh), false, 'unadapted descriptor must not leak selectors')
+  React.__reset()
+  const unadaptedCollapsedTree = Panel({})
+  const unadaptedToggleBtn = findAll(unadaptedCollapsedTree, (n) => n.type === 'button' && n.props.className === 'sbp-section-head-toggle')[0]
+  assert.ok(unadaptedToggleBtn, 'unadapted section header toggle must render')
+  unadaptedToggleBtn.props.onClick()
+  React.__rerender()
+  const unadaptedOpenTree = Panel({})
+  const locateBtn = findAll(unadaptedOpenTree, (n) => n.type === 'button' && textOf(n) === '定位')[0]
+  assert.ok(locateBtn, 'locate button must appear inside expanded unadapted card')
+  locateBtn.props.onClick()
+  assert.ok(document.getElementById('dsh-scroll-boost-highlight'), 'clicking locate must show highlight overlay')
+  window.__scrollBoost.clearHighlight()
+  assert.equal(document.getElementById('dsh-scroll-boost-highlight'), null)
+
+  const forceSwitch = findAll(unadaptedOpenTree, (n) => n.type === 'button' && n.props.role === 'switch' && /强制开启/.test(n.props['aria-label'] || ''))[0]
+  assert.ok(forceSwitch, 'force-enable switch must exist for unadapted area')
+  forceSwitch.props.onClick()
+  await sleep(400)
+  assert.ok(bootStorage['dsh-scroll-boost.forced.v1'].includes(unadaptedList[0].key), 'forced key must persist')
+  assert.equal(document.querySelectorAll('.tp-item[data-scrollboost-row]').length, 8, 'forcing must mark third-party items')
+  assert.equal(document.getElementById('thirdParty').hasAttribute('data-scrollboost-container'), true, 'forcing must hint container')
+  window.__scrollBoost.unforce(unadaptedList[0].key)
+  assert.equal(document.querySelectorAll('.tp-item[data-scrollboost-row]').length, 0, 'unforcing must clear marks')
 
   // 9: destroy() cleans up the panel stylesheet too.
   assert.ok(document.getElementById('dsh-scroll-boost-panel-style'), 'panel style exists before cleanup')
