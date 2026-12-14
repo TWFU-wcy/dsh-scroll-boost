@@ -171,7 +171,7 @@
       content: document.getElementById("dashContent").hasAttribute("data-scrollboost-row"),
       cards: document.querySelectorAll(".lc-ov-session[data-scrollboost-row]").length,
       cardsPinned: Array.from(document.querySelectorAll(".lc-ov-session"))
-        .filter((c) => c.style.getPropertyValue("contain-intrinsic-size")).length,
+        .filter((c) => c.style.getPropertyValue("contain-intrinsic-block-size")).length,
       dashHinted: dash.hasAttribute("data-scrollboost-container"),
       chatRows: document.querySelectorAll('[data-chat-flow-key][data-scrollboost-row]').length,
       chatHinted: scroller.hasAttribute("data-scrollboost-container")

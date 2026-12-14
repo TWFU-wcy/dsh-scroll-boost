@@ -27,9 +27,9 @@
 
 | 表面 | 选择器 | 策略 | 原因 |
 | --- | --- | --- | --- |
-| `chat-flow` | `[data-slot="conversation.chat.flow"]` | 标记其直接子行 | 聊天记录没有虚拟化，行数随会话增长，是收益最大的地方 |
+| `chat-flow` | `[data-slot="conversation.chat.flow"]` | 标记其直接子行 + 宽度重测 | 聊天记录没有虚拟化，行数随会话增长；DSH 0.3.0+ 调宽对话列或开关侧栏时自动解除钉高并按宽度桶缓存重测 |
 | `conversation-scroll` | `[data-conversation-scroll]` | 只加 `will-change` 提示 | 这是真正的滚动口 |
-| `trajectory` | `[data-trajectory-scroll]` | 静态规则只跳内容单元格 | DSH 每帧重建行，JS 写的属性活不到绘制 |
+| `trajectory` | `[data-trajectory-scroll]` | 静态规则只跳内容单元格（虚拟化时自动让位） | 0.2.x 每帧重建行，JS 写的属性活不到绘制；0.3.0+ 检测到 `[data-virtual-spacer]` 原生虚拟化时自动撤下静态规则 |
 | `summary-region` | `[data-summary-scroll-region]` | 只加提示 | 摘要区是短列表，不需要跳行 |
 | `composer-input` | `[data-input-scroll]` | 只加提示 | 输入框内部滚动口，没有行可跳；认出来是为了滚动时暂停扫描 |
 | `approval-panel` | `[data-approval-scroll]` | 只加提示 | 审批卡片内部滚动口，同上 |
@@ -59,12 +59,12 @@
 
 | 层 | 做什么 | 关键点 |
 | --- | --- | --- |
-| A. 离屏跳过（核心） | 给长列表的直接子行加 `content-visibility: auto` + `contain-intrinsic-size` | 先把真实行高写成字面量，再打标记；不改变可见区域 |
+| A. 离屏跳过（核心） | 给长列表的直接子行加 `content-visibility: auto` + `contain-intrinsic-block-size` | 先把真实行高写成块轴字面量，不锁定宽度，不改变可见区域 |
 | B. 容器提示 | 给面积最大的最多 8 个滚动容器加 `will-change: scroll-position` | 只加属性，不每帧写 DOM；这是唯一会改像素的一层，可用 `setPixelSafe(true)` 关掉 |
 | C. 空闲调度 | `requestIdleCallback` 分片扫描，每片约 8ms | 滚动期间暂停扫描/测量，滚动结束后继续 |
 | D. 增量维护 | `MutationObserver` 监听 `childList` + 少量关键属性，50ms 去抖 | 新消息到达后只补新增行，不重扫全页 |
 | E. 首屏快扫 | 视图挂载后下一帧只标记视口上下 1.5 屏内的行 | 上限 120 行 / 300 次 rect 读，剩下的交给空闲分片 |
-| F. 块级跳过 | 长思考正文按直接块子元素加 `content-visibility`，高度先实测再钉 | 只碰 `[data-markdown-variant="compact"]`；只在正文落定后打标记 |
+| F. 块级跳过 | 长思考正文按直接块子元素加 `content-visibility`，高度先实测再钉 | 仅作用于聊天流 / `[data-variant="think"]` 内的 `[data-markdown-variant="compact"]`，避开 `[hidden]`（含 `hidden="until-found"`），只在正文落定后打标记 |
 | G. 步级跳过 | PTC 过程组按 step 跳过：一组一个盒子，而不是几十个段落 | 认 `[data-step-process-content][data-chat-flow]` 的直接子节点；组外仍走 F 层兜底 |
 | H. 流式 containment | 正文还在流式增长时只加 `contain: layout` | 不打跳过标记、不钉高，等正文落定再交给 F / G |
 | I. 生命周期与缓存 | bfcache 暂停/恢复、失联表面剪枝、resize 从观察条目取值 | 这些都只在「缓存已经错了」时触发；稳态下不增加每帧成本 |
@@ -79,9 +79,9 @@
 DSH 自己的「当前读到第几行」是拿 `getBoundingClientRect()` 做二分的。一旦占位高度和真实高度对不上，
 **跳转、跟随尾巴就会落到错误的行**——画面不对，比掉帧更严重。所以行高在这里是一等公民：
 
-- 离屏行不读布局，直接用**按 `data-chat-flow-key` 记住的历史高度**（WeakMap + localStorage）；
-- 可见带才实测一次，且减去 padding / border（`contain-intrinsic-size` 描述的是内容盒）；
-- 高度以 0.01px 精度直接写成 `contain-intrinsic-size: auto <N>px` 字面量。不走 `var()`——每个被跳过的
+- 离屏行不读布局，直接用**按 `data-chat-flow-key` + 容器宽度桶记住的历史高度**（WeakMap + localStorage）；
+- 可见带才实测一次，且减去 padding / border（`contain-intrinsic-block-size` 描述的是块轴内容盒尺寸，不影响行内宽度）；
+- 高度以 0.01px 精度直接写成 `contain-intrinsic-block-size: auto <N>px` 字面量。不走 `var()`——每个被跳过的
   盒子在每次样式重算时都要解析一次自定义属性，实测比字面量慢约 **6 倍**（18.1 ms vs 2.8 ms）；
   `--sb-h` 仍然写，只作为 `report()` 和人工排查的读数；
 - `ResizeObserver` 盯着近端行，行高变化时立即纠正；校正时**只读观察回调自带的 `contentRect`**，
@@ -102,7 +102,7 @@ DSH 的二分定位依然命中正确的行。
 ```css
 [data-trajectory-scroll] tbody tr[data-record-index]:not([data-turn-start]):not([data-terminal-request-boundary]):not([data-request-only]):not([data-collapsed-summary]) > td:last-child {
   content-visibility: auto;
-  contain-intrinsic-size: auto 30px;
+  contain-intrinsic-block-size: auto 30px;
 }
 ```
 
@@ -130,14 +130,13 @@ DSH 的二分定位依然命中正确的行。
 ```css
 [data-scrollboost-chunk] {
   content-visibility: auto;
-  contain-intrinsic-size: auto 120px;   /* 真实高度由脚本逐个写回 */
+  contain-intrinsic-block-size: auto 120px;   /* 真实高度由脚本逐个写回 */
 }
 ```
 
-命中根用的是 `[data-markdown-variant="compact"]`：DSH 只在**思考正文**上输出这个属性（普通回答的
-Markdown 没有），所以不依赖任何哈希类名。
+命中根限定在聊天流或 `[data-variant="think"]` 内的 `[data-markdown-variant="compact"]`：不误伤 DSH 0.3.0 在轨迹、Forge 评审与统计表格中的 compact Markdown，同时避开 `hidden="until-found"` 折叠块，不依赖任何哈希类名。
 
-关键约束是**必须先钉真实高度**。块在离屏时读不到布局，`contain-intrinsic-size` 若给一个估算值，
+关键约束是**必须先钉真实高度**。块在离屏时读不到布局，`contain-intrinsic-block-size` 若给一个估算值，
 整段正文的 `scrollHeight` 会塌掉（实测 480 块时漂移 −23444px），页面顶部那个 sticky 的思考头也会
 被顶出屏幕。所以每个块都是「先量、再钉、后打标」，并且：
 
@@ -437,7 +436,7 @@ DSH 的插件列表从 `locale/<语言>.json` 读取显示文案（`meta.title` 
 
 ### 顶部全局开关与 3 个标签页
 
-侧栏进入 **设置** → **Scroll Boost**（DSH 0.2.2+ 会同时显示侧栏导航图标）。页面采用与 DSH 原生设置页一致的 760px 版式与下划线 Tab：
+侧栏进入 **设置** → **Scroll Boost**（DSH 0.2.2+ 会同时显示侧栏导航图标）。页面采用与 DSH 原生设置页一致的 720px 版式与下划线 Tab：
 
 - **顶部全局开关**：可直接开关「启用滚动加速」「逐像素一致模式（关闭 `will-change` 合成提示，保持 LCD 文字抗锯齿）」与「未适配页面实验性加速（默认关闭）」，三者自动持久化。
 - **当前页面**（默认标签）：直接展示当前页面正在生效或已关闭的已适配界面，带原生 Switch 开关与「重新检测」「全部恢复」操作；若页面存在未适配的可滚动区域，下方会提供折叠式「未适配的滚动区域」卡片，带语义标题、首屏内容摘要、**「定位」** 高亮预览按钮与逐容器强制开启开关。

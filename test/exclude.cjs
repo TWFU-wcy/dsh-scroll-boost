@@ -157,7 +157,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     'an excluded container keeps no compositor hint'
   )
   for (const row of document.querySelectorAll('.dsham_row')) {
-    assert.equal(row.style.getPropertyValue('contain-intrinsic-size'), '', 'pinned heights are removed')
+    assert.equal(row.style.getPropertyValue('contain-intrinsic-block-size'), '', 'pinned heights are removed')
+    assert.equal(row.style.getPropertyValue('contain-intrinsic-size'), '', 'legacy pinned heights are removed')
     assert.equal(row.style.getPropertyValue('--sb-h'), '', 'the height readout is removed')
   }
 

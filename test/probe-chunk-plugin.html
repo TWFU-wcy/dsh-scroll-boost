@@ -250,7 +250,7 @@
 
     const chunked = Array.from(flow.querySelectorAll("[data-scrollboost-chunk]"));
     result.chunkedCount = chunked.length;
-    result.chunkSample = chunked.slice(0, 3).map((el) => el.style.getPropertyValue("contain-intrinsic-size"));
+    result.chunkSample = chunked.slice(0, 3).map((el) => el.style.getPropertyValue("contain-intrinsic-block-size"));
     result.chunkCv = chunked.length
       ? getComputedStyle(chunked[0]).contentVisibility
       : null;

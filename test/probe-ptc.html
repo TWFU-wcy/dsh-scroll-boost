@@ -273,7 +273,7 @@
     ).length;
     result.chunkPerStep = stepEls.map((el) => (el.hasAttribute("data-scrollboost-chunk") ? 1 : 0));
     result.chunkSample = chunked.slice(0, 3).map((el) =>
-      el.style.getPropertyValue("contain-intrinsic-size")
+      el.style.getPropertyValue("contain-intrinsic-block-size")
     );
     result.chunkCv = chunked.length ? getComputedStyle(chunked[0]).contentVisibility : null;
     result.scrollHeightAfter = scroller.scrollHeight;
@@ -311,7 +311,7 @@
     const heightBeforeLate = scroller.scrollHeight;
     await wait(1200);
     result.lateAfterSettle = lateStep.hasAttribute("data-scrollboost-chunk");
-    result.latePinned = lateStep.style.getPropertyValue("contain-intrinsic-size");
+    result.latePinned = lateStep.style.getPropertyValue("contain-intrinsic-block-size");
     result.lateScrollHeightDelta = scroller.scrollHeight - heightBeforeLate;
 
     // A step appended later (a fresh flow item) must be picked up too.
@@ -320,7 +320,7 @@
     const heightBeforeExtra = scroller.scrollHeight;
     await wait(1200);
     result.extraChunked = extraStep.hasAttribute("data-scrollboost-chunk");
-    result.extraPinned = extraStep.style.getPropertyValue("contain-intrinsic-size");
+    result.extraPinned = extraStep.style.getPropertyValue("contain-intrinsic-block-size");
     result.extraScrollHeightDelta = scroller.scrollHeight - heightBeforeExtra;
     result.stepsAfterTopUp = content.children.length;
     result.chunkedStepsAfterTopUp = Array.from(content.children)

@@ -223,11 +223,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
   const Panel = reg.component
 
-  // 2b: panel stylesheet includes focus-visible ring, reduced-motion, and 760px max-width.
+  // 2b: panel stylesheet includes focus-visible ring, reduced-motion, and 720px max-width.
   const panelCss = (document.getElementById('dsh-scroll-boost-panel-style') || {}).textContent || ''
   assert.ok(panelCss.includes(':focus-visible'), 'panel CSS must define focus-visible indicators')
   assert.ok(panelCss.includes('prefers-reduced-motion'), 'panel CSS must respect prefers-reduced-motion')
-  assert.ok(panelCss.includes('max-width:760px'), 'panel CSS must align with DSH 760px width')
+  assert.ok(panelCss.includes('max-width:720px'), 'panel CSS must align with DSH 720px width')
+  assert.ok(panelCss.includes('width:100%') && panelCss.includes('min-width:0'), 'panel CSS must fill modal width safely')
 
   // 3: no engine -> no throw, and an explanatory line instead.
   const savedApi = window.__scrollBoost

@@ -56,7 +56,9 @@ const dom = new JSDOM(
   `<!doctype html><html><head></head><body>
     <div id="column" data-conversation-content data-conversation-region="chat">
       <div data-conversation-scroll id="scroller">
-        <div data-slot="conversation.chat.flow" id="flow">${chatRows}</div>
+        <div id="chatColumn" data-chat-flow="">
+          <div data-slot="conversation.chat.flow" id="flow">${chatRows}</div>
+        </div>
       </div>
     </div>
     <div data-trajectory-scroll id="traj">
@@ -65,11 +67,14 @@ const dom = new JSDOM(
         <tr data-trajectory-row-key="r1"><td>trajectory row 1</td></tr>
       </tbody></table>
     </div>
-    <div id="think" data-state="ok" data-expanded>
+    <div id="think" data-variant="think" data-state="ok" data-expanded>
       <div data-markdown-variant="compact" id="thinkBody">${chunkChildren}</div>
     </div>
-    <div id="streaming" data-state="running">
+    <div id="streaming" data-variant="think" data-state="running">
       <div data-markdown-variant="compact" id="streamBody">${chunkChildren}</div>
+    </div>
+    <div id="forgeReview" class="forge-activity">
+      <div data-markdown-variant="compact" id="forgeCompact">${chunkChildren}</div>
     </div>
     <div id="ptc" data-step-process data-group-expanded-mode>
       <div data-step-process-body>
@@ -90,6 +95,7 @@ const setHeight = (el, height) => heights.set(el, height)
 
 setHeight(document.getElementById('column'), 900)
 setHeight(document.getElementById('scroller'), 600)
+setHeight(document.getElementById('chatColumn'), 1400)
 setHeight(document.getElementById('flow'), 1400)
 setHeight(document.getElementById('traj'), 600)
 for (const row of document.querySelectorAll('.turn')) setHeight(row, 100)
@@ -98,9 +104,11 @@ for (const row of document.querySelectorAll('.turn')) setHeight(row, 100)
 // worth chunking; each block child is a real box.
 const thinkBody = document.getElementById('thinkBody')
 const streamBody = document.getElementById('streamBody')
+const forgeCompact = document.getElementById('forgeCompact')
 setHeight(thinkBody, 4000)
 setHeight(streamBody, 4000)
-for (const body of [thinkBody, streamBody]) {
+setHeight(forgeCompact, 4000)
+for (const body of [thinkBody, streamBody, forgeCompact]) {
   for (const child of body.children) setHeight(child, 500)
 }
 
@@ -224,9 +232,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   await sleep(80)
   assert.equal(expandedRow.style.getPropertyValue('--sb-h'), '240px', 'an expanded row must re-measure its height')
   assert.equal(
-    expandedRow.style.getPropertyValue('contain-intrinsic-size'),
+    expandedRow.style.getPropertyValue('contain-intrinsic-block-size'),
     'auto 240px',
-    'the placeholder must be the literal measured height, not a var()'
+    'the placeholder must lock block-size only, not width'
+  )
+  assert.equal(
+    expandedRow.style.getPropertyValue('contain-intrinsic-size'),
+    '',
+    'must not set contain-intrinsic-size shorthand (which locks inline width)'
   )
 
   // 3d. A resize must be answered from the observer entry, not by measuring.
@@ -246,15 +259,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     'the entry contentRect is the new pinned height'
   )
   assert.equal(
-    expandedRow.style.getPropertyValue('contain-intrinsic-size'),
+    expandedRow.style.getPropertyValue('contain-intrinsic-block-size'),
     'auto 260px',
     'the literal placeholder must follow the entry'
   )
   // The same entry delivered twice must not rewrite the placeholder.
-  const pinnedBefore = expandedRow.style.getPropertyValue('contain-intrinsic-size')
+  const pinnedBefore = expandedRow.style.getPropertyValue('contain-intrinsic-block-size')
   dispatchResize(expandedRow, 260)
   assert.equal(
-    expandedRow.style.getPropertyValue('contain-intrinsic-size'),
+    expandedRow.style.getPropertyValue('contain-intrinsic-block-size'),
     pinnedBefore,
     'an unchanged resize writes nothing'
   )
@@ -278,6 +291,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const style = document.getElementById('dsh-scroll-boost-style')
   assert.ok(style, 'the plugin must inject its stylesheet')
   const css = style.textContent
+  assert.ok(
+    css.indexOf('contain-intrinsic-block-size:') !== -1 && css.indexOf('contain-intrinsic-size:') === -1,
+    'stylesheet must use contain-intrinsic-block-size instead of contain-intrinsic-size'
+  )
   assert.ok(
     css.indexOf('[data-trajectory-scroll] tbody tr[data-record-index]') !== -1,
     'the static trajectory rule must be shipped'
@@ -303,7 +320,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   for (const step of ptcStepsEls) {
     assert.equal(step.hasAttribute('data-scrollboost-chunk'), true, 'every step of the group is chunked')
     assert.equal(
-      step.style.getPropertyValue('contain-intrinsic-size'),
+      step.style.getPropertyValue('contain-intrinsic-block-size'),
       'auto 900px',
       'the pinned height is the measured one, as a literal'
     )
@@ -323,11 +340,32 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   for (const chunk of chunks) {
     assert.equal(chunk.hasAttribute('data-scrollboost-chunk'), true, 'every block child is chunked')
     assert.equal(
-      chunk.style.getPropertyValue('contain-intrinsic-size'),
+      chunk.style.getPropertyValue('contain-intrinsic-block-size'),
       'auto 500px',
       'the pinned height is the measured one, as a literal'
     )
   }
+
+  // 6b2b. Non-chat compact markdown (e.g. Forge review / Stats / Trajectory) must
+  //       never be chunked or styled with contain: layout.
+  for (const kid of forgeCompact.children) {
+    assert.equal(kid.hasAttribute('data-scrollboost-chunk'), false, 'non-chat compact markdown must stay untouched')
+  }
+
+  // 6b2c. hidden="until-found" elements must never keep chunk marks/pins.
+  const hiddenPara = document.createElement('p')
+  hiddenPara.setAttribute('hidden', 'until-found')
+  hiddenPara.textContent = 'hidden until found'
+  setHeight(hiddenPara, 500)
+  thinkBody.appendChild(hiddenPara)
+  await sleep(300)
+  assert.equal(hiddenPara.hasAttribute('data-scrollboost-chunk'), false, 'hidden="until-found" child must not be chunked')
+  const chunkToHide = chunks[1]
+  chunkToHide.setAttribute('hidden', 'until-found')
+  await sleep(100)
+  assert.equal(chunkToHide.hasAttribute('data-scrollboost-chunk'), false, 'setting hidden="until-found" must clear chunk mark')
+  assert.equal(chunkToHide.style.getPropertyValue('contain-intrinsic-block-size'), '', 'setting hidden="until-found" must clear pinned height')
+  chunkToHide.removeAttribute('hidden')
 
   // 6b3. A process group keeps growing while the turn runs: each step settles
   //      one at a time. A settled step appended later must be pinned too, or
@@ -363,7 +401,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     'a step that settles later must be pinned without a full re-scan'
   )
   assert.equal(
-    lateStep.style.getPropertyValue('contain-intrinsic-size'),
+    lateStep.style.getPropertyValue('contain-intrinsic-block-size'),
     'auto 700px',
     'the late step is pinned to its own measured height'
   )
@@ -453,7 +491,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   dispatchResize(firstChunk, 540)
   assert.equal(rectReadsDuringDispatch, 0, 'chunk resize must not force layout')
   assert.equal(
-    firstChunk.style.getPropertyValue('contain-intrinsic-size'),
+    firstChunk.style.getPropertyValue('contain-intrinsic-block-size'),
     'auto 540px',
     'chunk placeholder must follow ResizeObserver contentRect'
   )
@@ -485,6 +523,41 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   assert.equal(freshRow.hasAttribute('data-scrollboost-row'), true, 'new row after switch must be marked')
   assert.ok(unobserveCalls > unobserveBefore, 'detached rows must be unobserved when pruned')
   assert.equal(observedSet.has(freshRow), true, 'new row must be observed after stale rows are pruned')
+
+  // 7d. Chat column width change (DSH 0.3.0 width drag / right sidebar) clears
+  //     row marks and re-measures at the new width instead of reusing stale heights.
+  const col = document.getElementById('chatColumn')
+  const widthRow = turns[1]
+  setHeight(widthRow, 100)
+  if (resizeCallback) {
+    resizeCallback([{ target: col, contentRect: { width: 800, height: 1400 } }], {})
+    setHeight(widthRow, 165)
+    resizeCallback([{ target: col, contentRect: { width: 620, height: 1400 } }], {})
+    assert.equal(widthRow.hasAttribute('data-scrollboost-row'), false, 'chat width change must immediately unmark rows')
+    await sleep(600)
+    assert.equal(widthRow.hasAttribute('data-scrollboost-row'), true, 'chat row must re-mark after width settle')
+    assert.equal(widthRow.style.getPropertyValue('--sb-h'), '165px', 'chat row must re-measure height at the new width')
+  }
+
+  // 7e. DSH 0.3.0+ natively virtualized Trajectory (with [data-virtual-spacer])
+  //     yields static cell skipping automatically while keeping scroll-port hint.
+  const trajTbody = document.querySelector('#traj tbody')
+  const spacerTr = document.createElement('tr')
+  spacerTr.setAttribute('data-virtual-spacer', 'top')
+  spacerTr.innerHTML = '<td></td>'
+  trajTbody.prepend(spacerTr)
+  await sleep(100)
+  const trajYieldCss = document.getElementById('dsh-scroll-boost-style').textContent
+  assert.equal(
+    trajYieldCss.indexOf('[data-trajectory-scroll] tbody tr[data-record-index]'),
+    -1,
+    'virtualized trajectory table must drop static cell skipping rule'
+  )
+  assert.equal(
+    document.getElementById('traj').hasAttribute('data-scrollboost-container'),
+    true,
+    'virtualized trajectory scroll port keeps its compositor hint'
+  )
 
   assert.equal(typeof cleanup, 'function')
   cleanup()
