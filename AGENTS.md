@@ -20,10 +20,10 @@
    - 运行 `npm pack` 生成含版本号的包：`dsh-scroll-boost-X.Y.Z.tgz`。
    - 复制一份不含版本号的固定文件名包：`dsh-scroll-boost.tgz`（供插件市场固定下载链接使用）。
 6. **发布 GitHub Release**
-   - 使用 `gh release create vX.Y.Z` 基于 `.release/vX.Y.Z.md` 创建正式 Release，并**同时上传两个包**：
-     - `"dsh-scroll-boost-X.Y.Z.tgz#安装包（npm pack）"`
-     - `"dsh-scroll-boost.tgz#固定文件名，供插件市场使用"`
-   - 用 `gh release view vX.Y.Z --json url,assets` 核对 Release 页面与两个附件均已就绪。
+   - 使用 `gh release create vX.Y.Z` 基于 `.release/vX.Y.Z.md` 创建正式 Release，并**同时上传两个裸文件名包**（**禁止**在文件名后附加 `#label` 显示标签，否则 GitHub 页面会用标签文字替代真实 `.tgz` 文件名显示）：
+     - `dsh-scroll-boost-X.Y.Z.tgz`
+     - `dsh-scroll-boost.tgz`
+   - 用 `gh release view vX.Y.Z --json url,assets` 核对 Release 页面与两个附件的名称、大小与 `label: ""` 均已就绪。
 7. **发布到 npm**
    - 执行 `npm publish --access public --registry https://registry.npmjs.org`。
    - 用 `npm view dsh-scroll-boost version --registry https://registry.npmjs.org` 确认已生效为 `X.Y.Z`。
